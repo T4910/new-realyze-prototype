@@ -204,6 +204,12 @@ Delivers:
   - Spending by kind over 30 days.
   - The activity log, paginated and filterable by kind, with CSV export.
 
+How it is built:
+
+- `applyCredit(ctx, userId, delta, kind, description, refId?)` in `convex/lib/credits.ts` (from slice 4) is the only writer of balances. A refund's `refId` is the charge's ledger ID.
+- `convex/credits.ts`: `summary` (balance, net use this UTC month, free refreshes today, spending by kind over 30 days, with refunds taken off the kind they reverse), `activity` (paginated, newest first, optional kind filter on the `by_user_kind` index) and `exportActivity` (the same filter, up to 10,000 rows).
+- The CSV is built in the browser by `ledgerCsv` in `convex/shared/ledger.ts`, from exactly the rows `exportActivity` returns. Fields that start like a spreadsheet formula are prefixed with `'`.
+
 Acceptance:
 
 1. A test shows that `applyCredit` refuses a debit that would make the balance negative, and leaves no ledger row.

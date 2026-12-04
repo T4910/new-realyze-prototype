@@ -11,6 +11,7 @@
 import type * as auth from "../auth.js";
 import type * as chat from "../chat.js";
 import type * as conversations from "../conversations.js";
+import type * as credits from "../credits.js";
 import type * as http from "../http.js";
 import type * as lib_auth from "../lib/auth.js";
 import type * as lib_credits from "../lib/credits.js";
@@ -35,6 +36,7 @@ import type * as shared_chat from "../shared/chat.js";
 import type * as shared_countries from "../shared/countries.js";
 import type * as shared_duplicates from "../shared/duplicates.js";
 import type * as shared_freshness from "../shared/freshness.js";
+import type * as shared_ledger from "../shared/ledger.js";
 import type * as shared_listing from "../shared/listing.js";
 import type * as shared_notifications from "../shared/notifications.js";
 import type * as shared_pricing from "../shared/pricing.js";
@@ -55,6 +57,7 @@ declare const fullApi: ApiFromModules<{
   auth: typeof auth;
   chat: typeof chat;
   conversations: typeof conversations;
+  credits: typeof credits;
   http: typeof http;
   "lib/auth": typeof lib_auth;
   "lib/credits": typeof lib_credits;
@@ -79,6 +82,7 @@ declare const fullApi: ApiFromModules<{
   "shared/countries": typeof shared_countries;
   "shared/duplicates": typeof shared_duplicates;
   "shared/freshness": typeof shared_freshness;
+  "shared/ledger": typeof shared_ledger;
   "shared/listing": typeof shared_listing;
   "shared/notifications": typeof shared_notifications;
   "shared/pricing": typeof shared_pricing;
