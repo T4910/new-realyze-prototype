@@ -7,6 +7,8 @@ export type SiteSeed = {
   enabled: boolean
   provider: ScrapeProvider
   fallbackProvider?: ScrapeProvider
+  /** Results-page URL; see `buildSearchUrl` in shared/searchUrl.ts for the placeholders. */
+  searchUrlTemplate?: string
 }
 
 /**
@@ -23,6 +25,7 @@ export const SITE_SEEDS: SiteSeed[] = [
     enabled: true,
     provider: 'firecrawl',
     fallbackProvider: 'brightdata',
+    searchUrlTemplate: 'https://nigeriapropertycentre.com/for-{listingType}/{city}/{area}',
   },
   {
     host: 'propertypro.ng',
@@ -31,6 +34,7 @@ export const SITE_SEEDS: SiteSeed[] = [
     enabled: true,
     provider: 'firecrawl',
     fallbackProvider: 'brightdata',
+    searchUrlTemplate: 'https://propertypro.ng/property-for-{listingType}/in/{city}/{area}',
   },
   {
     host: 'naijahouses.com',

@@ -79,6 +79,9 @@ export default defineSchema({
     uiMessage: v.any(),
     text: v.string(),
     listingIds: v.array(v.id('listings')),
+    /** On a user message: the ledger row that paid for the turn, and whether it was refunded. */
+    chargeId: v.optional(v.id('creditLedger')),
+    refunded: v.optional(v.boolean()),
     searchSummary: v.optional(
       v.object({
         fromIndex: v.number(),

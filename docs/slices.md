@@ -112,6 +112,14 @@ Delivers:
   - **Up to 3 listing cards inline** and a "View all N" button that opens the **properties panel**.
 - Cards come from listing IDs through live Convex queries. They show the image, title, area, price, any price change since the first snapshot, bedrooms and bathrooms, type, a freshness dot (green under 24 hours, amber up to 7 days, red after that), the number of sources when grouped, ♡ and ↗.
 
+How it is built:
+
+- `src/routes/api/chat.ts` reads the session token, calls `chat.beginTurn` (charge plus the stored user message), runs the agent from `src/server/agent.ts`, and stores the reply with `chat.finishTurn`. If the model call fails, `chat.refundTurn` returns the 0.5 credits once.
+- `beginTurn`, `finishTurn`, `refundTurn` and `search.liveSearch` take `CHAT_SERVER_SECRET` as well as the user's identity, so a browser can't skip the charge, refund itself or scrape on our keys.
+- Messages keep the TanStack AI UI message plus `listingIds` and a `searchSummary`. The UI reads both the "Searched" line and the cards from the message's tool results with one helper, `src/lib/chat/turn-results.ts`.
+- A site can be searched live only when it has a `searchUrlTemplate` (seeded for PropertyPro and Nigeria Property Centre; admins can add templates for other sites).
+- Missing chat settings return HTTP 501, which the chat client doesn't retry, and the client never re-sends a request on its own, because each one is charged.
+
 Acceptance:
 
 1. A test shows `searchParamsKey` is order-independent and ignores case and whitespace in location strings.

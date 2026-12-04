@@ -15,6 +15,8 @@ Nothing fails at import time when a key is missing. The feature that needs it th
 | `VITE_CONVEX_SITE_URL`                 | auth       | The `.convex.site` URL, or `http://127.0.0.1:3211` for a local deployment. |
 | `VITE_SITE_URL`                        | auth       | `http://localhost:3000` in development.                                    |
 | `ANTHROPIC_API_KEY`                    | chat       | The chat route's model key.                                                |
+| `CHAT_MODEL`                           | chat       | Optional. Chat model id; defaults to `claude-sonnet-5-5`.                  |
+| `CHAT_SERVER_SECRET`                   | chat       | Same value as on the Convex deployment. `openssl rand -hex 24`             |
 | `VITE_DEV_PASSWORD_LOGIN`              | testing    | `true` shows the dev email + password form. Never in production.           |
 
 ## Convex deployment
@@ -27,6 +29,7 @@ Nothing fails at import time when a key is missing. The feature that needs it th
 | `ADMIN_EMAILS`                             | 1     | admin role     | Comma-separated, case-insensitive. Applied when a user first signs in.                               |
 | `DEV_PASSWORD_LOGIN`                       | 1     | testing        | `true` enables email + password sign-in. Never on production.                                        |
 | `ANTHROPIC_API_KEY`                        | 3     | extraction     | Our key. Extraction never uses a user's key.                                                         |
+| `CHAT_SERVER_SECRET`                       | 4     | chat           | Same value as in `.env.local`. Only the chat server can charge, refund and run live searches.        |
 | `EXTRACTION_MODEL`                         | 3     | extraction     | Optional. Model id for extraction; defaults to `claude-haiku-5-5`.                                   |
 | `FIRECRAWL_API_KEY`                        | 2     | scraping       | Primary provider.                                                                                    |
 | `BRIGHTDATA_API_TOKEN`, `BRIGHTDATA_ZONE`  | 2     | scraping       | Web Unlocker fallback.                                                                               |

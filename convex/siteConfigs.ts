@@ -23,7 +23,13 @@ export const seedSites = internalMutation({
         .query('siteConfigs')
         .withIndex('by_host', (q) => q.eq('host', seed.host))
         .unique()
-      if (existing) continue
+      if (existing) {
+        // Fill in a search template added to the seeds later; never replace one an admin set.
+        if (!existing.searchUrlTemplate && seed.searchUrlTemplate) {
+          await ctx.db.patch(existing._id, { searchUrlTemplate: seed.searchUrlTemplate })
+        }
+        continue
+      }
       await ctx.db.insert('siteConfigs', {
         ...seed,
         consecutiveBlocks: 0,

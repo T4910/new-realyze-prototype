@@ -13,6 +13,7 @@ export function money(amount: number | null, currency: string, period?: string) 
     s = new Intl.NumberFormat(undefined, {
       style: 'currency',
       currency,
+      currencyDisplay: 'narrowSymbol',
       maximumFractionDigits: 0,
       notation: amount >= 10_000_000 ? 'compact' : 'standard',
     }).format(amount)
