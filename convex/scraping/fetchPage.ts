@@ -9,8 +9,12 @@ export { ScrapeError }
 export type { FetchedPage }
 
 export type FetchPageOptions = {
-  /** A user's own key for the chosen provider (slice 13). Otherwise our env key is used. */
-  apiKey?: string
+  /**
+   * A user's own key (slice 13). Only used when the provider chosen for this
+   * site is the key's provider; otherwise our env key is used, so a key is
+   * never sent to a different provider.
+   */
+  userKey?: { provider: ScrapeProvider; apiKey: string; zone?: string }
   /** Force a provider instead of the site's configured one. */
   provider?: ScrapeProvider
 }
@@ -28,7 +32,12 @@ export async function fetchPage(
   url: string,
   opts: FetchPageOptions = {},
 ): Promise<FetchedPage> {
-  const host = hostOf(url)
+  let host: string
+  try {
+    host = hostOf(url)
+  } catch {
+    throw new ScrapeError('provider_error', `not a valid URL: ${url.slice(0, 200)}`)
+  }
   const site = await ctx.runQuery(internal.siteConfigs.getByHost, { host })
   if (!site || !site.enabled) {
     throw new ScrapeError('blocked', `${host} is not an enabled site`)
@@ -41,7 +50,13 @@ export async function fetchPage(
   try {
     // Firecrawl has no Nigerian exit IPs; the fallbacks scrape from the site's own country.
     const country = provider === 'firecrawl' ? undefined : site.country
-    const page = await scrapeWithProvider(url, { provider, apiKey: opts.apiKey, country })
+    const userKey = opts.userKey?.provider === provider ? opts.userKey : undefined
+    const page = await scrapeWithProvider(url, {
+      provider,
+      apiKey: userKey?.apiKey,
+      zone: userKey?.zone,
+      country,
+    })
     await ctx.runMutation(internal.siteConfigs.recordOutcome, {
       host,
       provider,
@@ -59,8 +74,8 @@ export async function fetchPage(
       outcome,
     })
     if (switchedToFallback && site.fallbackProvider && !opts.provider) {
-      // The user's key is for the primary provider, so the retry uses ours.
-      return await fetchPage(ctx, url, { provider: site.fallbackProvider })
+      // A user key only applies when it matches the fallback provider.
+      return await fetchPage(ctx, url, { provider: site.fallbackProvider, userKey: opts.userKey })
     }
     throw error
   }

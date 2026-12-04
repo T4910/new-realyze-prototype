@@ -264,6 +264,8 @@ describe('looksBlocked', () => {
   it('flags empty and short challenge pages but not long listings', () => {
     expect(looksBlocked('')).toBe(true)
     expect(looksBlocked('Please complete the CAPTCHA to continue')).toBe(true)
+    expect(looksBlocked('Just a moment…')).toBe(true)
+    expect(looksBlocked('Just a moment...')).toBe(true)
     expect(looksBlocked(LONG_PAGE)).toBe(false)
     expect(looksBlocked(`${LONG_PAGE.repeat(10)} protected by reCAPTCHA`)).toBe(false)
   })

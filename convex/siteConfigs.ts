@@ -67,9 +67,16 @@ export async function recordSiteOutcome(
     return { switchedToFallback: false }
   }
 
-  if (outcome === 'blocked' && provider === site.provider && !site.useFallback) {
+  // Blocks only count towards switching while on the primary provider and a
+  // fallback exists. Any other failure breaks the run of consecutive blocks.
+  if (
+    outcome === 'blocked' &&
+    provider === site.provider &&
+    !site.useFallback &&
+    site.fallbackProvider
+  ) {
     const blocks = site.consecutiveBlocks + 1
-    const switchNow = blocks >= BLOCKS_BEFORE_FALLBACK && !!site.fallbackProvider
+    const switchNow = blocks >= BLOCKS_BEFORE_FALLBACK
     await ctx.db.patch(site._id, {
       consecutiveBlocks: switchNow ? 0 : blocks,
       useFallback: switchNow,
@@ -77,7 +84,10 @@ export async function recordSiteOutcome(
     return { switchedToFallback: switchNow }
   }
 
-  await ctx.db.patch(site._id, { consecutiveFailures: site.consecutiveFailures + 1 })
+  await ctx.db.patch(site._id, {
+    consecutiveFailures: site.consecutiveFailures + 1,
+    ...(outcome === 'failure' ? { consecutiveBlocks: 0 } : {}),
+  })
   return { switchedToFallback: false }
 }
 

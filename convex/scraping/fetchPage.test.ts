@@ -118,6 +118,76 @@ describe('fetchPage', () => {
   })
 })
 
+describe('fetchPage edge cases', () => {
+  it('a non-block failure breaks a run of blocks', async () => {
+    const t = await seeded()
+    stubProviders([403, 500, 403])
+    const url = 'https://propertypro.ng/p/9'
+    for (let i = 0; i < 3; i++) await t.action(internal.scraping.actions.fetchPageInternal, { url })
+    expect(await site(t, 'propertypro.ng')).toMatchObject({
+      consecutiveBlocks: 1,
+      useFallback: false,
+    })
+  })
+
+  it('counts blocks as failures on a site without a fallback', async () => {
+    const t = await seeded()
+    await t.run(async (ctx) => {
+      const s = await ctx.db
+        .query('siteConfigs')
+        .withIndex('by_host', (q) => q.eq('host', 'propertypro.ng'))
+        .unique()
+      await ctx.db.patch(s!._id, { fallbackProvider: undefined })
+    })
+    stubProviders([403, 403, 403])
+    const url = 'https://propertypro.ng/p/10'
+    for (let i = 0; i < 3; i++) await t.action(internal.scraping.actions.fetchPageInternal, { url })
+    expect(await site(t, 'propertypro.ng')).toMatchObject({
+      consecutiveFailures: 3,
+      useFallback: false,
+    })
+  })
+
+  it('returns a structured error for a malformed URL', async () => {
+    const t = await seeded()
+    const res = await t.action(internal.scraping.actions.fetchPageInternal, { url: 'not a url' })
+    expect(res).toMatchObject({ ok: false, error: { kind: 'provider_error' } })
+  })
+
+  it('never sends a user key to a different provider', async () => {
+    const t = await seeded()
+    const auth: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init: RequestInit) => {
+        auth.push(
+          `${url.includes('firecrawl') ? 'firecrawl' : 'brightdata'}:${(init.headers as Record<string, string>).Authorization}`,
+        )
+        if (url.includes('firecrawl')) {
+          return new Response(
+            JSON.stringify({
+              success: true,
+              data: { markdown: PAGE, metadata: { statusCode: 403 } },
+            }),
+          )
+        }
+        return new Response(`<p>${'Detailed description. '.repeat(30)}</p>`, {
+          headers: { 'x-brd-status-code': '200' },
+        })
+      }),
+    )
+    const userKey = { provider: 'firecrawl' as const, apiKey: 'user-fc' }
+    const url = 'https://propertypro.ng/p/11'
+    await t.action(internal.scraping.actions.fetchPageInternal, { url, userKey })
+    await t.action(internal.scraping.actions.fetchPageInternal, { url, userKey })
+    expect(auth).toEqual([
+      'firecrawl:Bearer user-fc',
+      'firecrawl:Bearer user-fc',
+      'brightdata:Bearer bd-test',
+    ])
+  })
+})
+
 describe('seedSites', () => {
   it('seeds the portals once, with the US portals disabled', async () => {
     const t = newTest()

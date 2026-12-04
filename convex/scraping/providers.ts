@@ -51,16 +51,21 @@ export type ProviderOptions = {
   apiKey?: string
   /** ISO 3166-1 alpha-2 country to scrape from, when the provider supports it. */
   country?: string
+  /** Bright Data zone for a user's own token; defaults to BRIGHTDATA_ZONE. */
+  zone?: string
   timeoutMs?: number
   /** Injected in tests. Defaults to the global fetch. */
   fetchImpl?: typeof fetch
 }
 
 const DEFAULT_TIMEOUT_MS = 60_000
+const BRIGHTDATA_TIMEOUT_MS = 180_000
 
 export async function scrapeWithProvider(url: string, opts: ProviderOptions): Promise<FetchedPage> {
   const doFetch = opts.fetchImpl ?? fetch
-  const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS
+  // Bright Data's unlocker can take minutes, so it gets a longer default.
+  const timeoutMs =
+    opts.timeoutMs ?? (opts.provider === 'brightdata' ? BRIGHTDATA_TIMEOUT_MS : DEFAULT_TIMEOUT_MS)
   try {
     switch (opts.provider) {
       case 'firecrawl':
@@ -112,7 +117,7 @@ export function targetStatusError(status: number, provider: ScrapeProvider): Scr
 
 const BLOCK_PAGE_PATTERNS = [
   /captcha/i,
-  /just a moment\.\.\./i,
+  /just a moment(?:\.\.\.|…)/i,
   /verify you are (a )?human/i,
   /access denied/i,
   /are you a robot/i,
@@ -222,7 +227,7 @@ async function brightdata(
   timeoutMs: number,
 ) {
   const token = requireKey('brightdata', opts.apiKey, 'BRIGHTDATA_API_TOKEN')
-  const zone = requireKey('brightdata', undefined, 'BRIGHTDATA_ZONE')
+  const zone = requireKey('brightdata', opts.zone, 'BRIGHTDATA_ZONE')
   const res = await doFetch('https://ub.api.brightdata.com/request', {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
@@ -232,7 +237,7 @@ async function brightdata(
       format: 'raw',
       ...(opts.country ? { country: opts.country.toLowerCase() } : {}),
     }),
-    signal: AbortSignal.timeout(Math.max(timeoutMs, 180_000)),
+    signal: AbortSignal.timeout(timeoutMs),
   })
   if (res.status === 403) {
     throw new ScrapeError(

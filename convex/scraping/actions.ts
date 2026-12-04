@@ -9,10 +9,16 @@ import { ScrapeError, fetchPage } from './fetchPage'
  * react to the kind.
  */
 export const fetchPageInternal = internalAction({
-  args: { url: v.string(), provider: v.optional(vScrapeProvider) },
-  handler: async (ctx, { url, provider }) => {
+  args: {
+    url: v.string(),
+    provider: v.optional(vScrapeProvider),
+    userKey: v.optional(
+      v.object({ provider: vScrapeProvider, apiKey: v.string(), zone: v.optional(v.string()) }),
+    ),
+  },
+  handler: async (ctx, { url, provider, userKey }) => {
     try {
-      const page = await fetchPage(ctx, url, { provider })
+      const page = await fetchPage(ctx, url, { provider, userKey })
       return { ok: true as const, page }
     } catch (error) {
       if (error instanceof ScrapeError) {
