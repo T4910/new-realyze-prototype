@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { isDevPasswordLoginAllowed } from './lib/devLogin'
+import { isDevPasswordLoginAllowed } from './devLogin'
 
 describe('isDevPasswordLoginAllowed', () => {
   it('needs the flag and a localhost SITE_URL', () => {

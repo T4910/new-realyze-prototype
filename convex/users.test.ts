@@ -117,3 +117,71 @@ describe('account deletion', () => {
     })
   })
 })
+
+describe('account deletion and duplicate votes', () => {
+  it('removes the user’s eligible votes from each pair’s tally', async () => {
+    const t = newTest()
+    const userId = await t.mutation(internal.users.ensureUser, {
+      authId: 'voter',
+      email: 'voter@example.com',
+    })
+    const pairId = await t.run(async (ctx) => {
+      const base = {
+        siteHost: 'a.ng',
+        title: 't',
+        description: null,
+        price: { amount: 1, currency: 'NGN', period: 'total' as const, raw: '1' },
+        bedrooms: 1,
+        bathrooms: 1,
+        location: { country: null, region: null, city: null, area: null, raw: '' },
+        propertyType: 'apartment' as const,
+        listingType: 'sale' as const,
+        status: 'active' as const,
+        availability: null,
+        images: [],
+        amenities: [],
+        contact: { name: null, phone: null, email: null },
+        listedDate: null,
+        searchText: 't',
+        firstSeenAt: 1,
+        lastScrapedAt: 1,
+      }
+      const a = await ctx.db.insert('listings', { ...base, url: 'https://a.ng/1' })
+      const b = await ctx.db.insert('listings', { ...base, url: 'https://a.ng/2' })
+      const pair = await ctx.db.insert('listingDuplicates', {
+        listingA: a,
+        listingB: b,
+        score: 0.8,
+        reasons: [],
+        status: 'suggested',
+        yes: 3,
+        no: 1,
+      })
+      await ctx.db.insert('duplicateVotes', { pairId: pair, userId, same: true, eligible: true })
+      const { markUserDeleted } = await import('./lib/users')
+      await markUserDeleted(ctx, 'voter')
+      return pair
+    })
+    await t.finishAllScheduledFunctions(() => {})
+    await t.run(async (ctx) => {
+      expect(await ctx.db.get(pairId)).toMatchObject({ yes: 2, no: 1 })
+      expect(await ctx.db.query('duplicateVotes').collect()).toHaveLength(0)
+    })
+  })
+})
+
+describe('updateNotificationSettings', () => {
+  it('rejects a fractional digest hour', async () => {
+    const t = newTest()
+    await t.mutation(internal.users.ensureUser, { authId: 'n', email: 'n@example.com' })
+    const { api } = await import('./_generated/api')
+    const { DEFAULT_NOTIFICATION_SETTINGS } = await import('./shared/notifications')
+    await expect(
+      t
+        .withIdentity({ subject: 'n' })
+        .mutation(api.users.updateNotificationSettings, {
+          settings: { ...DEFAULT_NOTIFICATION_SETTINGS, hour: 8.5 },
+        }),
+    ).rejects.toThrow('Invalid digest time')
+  })
+})

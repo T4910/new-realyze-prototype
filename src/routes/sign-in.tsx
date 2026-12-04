@@ -11,6 +11,8 @@ export const Route = createFileRoute('/sign-in')({
   component: SignIn,
 })
 
+const NETWORK_ERROR = 'Could not reach the server. Check your connection and try again.'
+
 // Dev/test-only password sign-in, shown when the deployment allows it.
 const DEV_LOGIN = import.meta.env.VITE_DEV_PASSWORD_LOGIN === 'true'
 
@@ -32,8 +34,12 @@ function SignIn() {
           className="btn btn-primary w-full py-2.5"
           onClick={async () => {
             setError(null)
-            const res = await authClient.signIn.social({ provider: 'google', callbackURL })
-            if (res.error) setError(res.error.message ?? 'Google sign-in is not configured')
+            try {
+              const res = await authClient.signIn.social({ provider: 'google', callbackURL })
+              if (res.error) setError(res.error.message ?? 'Google sign-in is not configured')
+            } catch {
+              setError(NETWORK_ERROR)
+            }
           }}
         >
           <GoogleIcon /> Continue with Google
@@ -44,16 +50,20 @@ function SignIn() {
             onSubmit={async (e) => {
               e.preventDefault()
               setError(null)
-              let res = await authClient.signIn.email({ email, password })
-              if (res.error?.status === 401) {
-                res = (await authClient.signUp.email({
-                  email,
-                  password,
-                  name: email.split('@')[0],
-                })) as typeof res
+              try {
+                let res = await authClient.signIn.email({ email, password })
+                if (res.error?.status === 401) {
+                  res = (await authClient.signUp.email({
+                    email,
+                    password,
+                    name: email.split('@')[0],
+                  })) as typeof res
+                }
+                if (res.error) setError(res.error.message ?? 'Sign-in failed')
+                else window.location.href = callbackURL
+              } catch {
+                setError(NETWORK_ERROR)
               }
-              if (res.error) setError(res.error.message ?? 'Sign-in failed')
-              else window.location.href = callbackURL
             }}
           >
             <p className="muted m-0 text-xs font-bold uppercase">Dev sign-in (not in production)</p>

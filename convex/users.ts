@@ -4,7 +4,7 @@ import type { Id, TableNames } from './_generated/dataModel'
 import { internalMutation, mutation, query } from './_generated/server'
 import { getViewer, requireUser } from './lib/auth'
 import { ensureUserRecord } from './lib/users'
-import { DEFAULT_NOTIFICATION_SETTINGS } from './shared/notifications'
+import { DEFAULT_NOTIFICATION_SETTINGS, isValidDigestTime } from './shared/notifications'
 import { FREE_REFRESHES_PER_DAY } from './shared/pricing'
 import { vNotificationSettings } from './validators'
 import { utcDay } from './lib/time'
@@ -61,9 +61,7 @@ export const updateNotificationSettings = mutation({
   args: { settings: vNotificationSettings },
   handler: async (ctx, { settings }) => {
     const user = await requireUser(ctx)
-    if (settings.hour < 0 || settings.hour > 23 || settings.weekday < 0 || settings.weekday > 6) {
-      throw new Error('Invalid digest time')
-    }
+    if (!isValidDigestTime(settings)) throw new Error('Invalid digest time')
     await ctx.db.patch(user._id, { notificationSettings: settings })
   },
 })
@@ -126,13 +124,23 @@ export const purgeUserData = internalMutation({
           .withIndex('by_user', (q) => q.eq('userId', userId))
           .take(take()),
       )
-    if (take() > 0)
-      await drop(
-        await ctx.db
-          .query('duplicateVotes')
-          .withIndex('by_user', (q) => q.eq('userId', userId))
-          .take(take()),
-      )
+    if (take() > 0) {
+      // Remove the user's votes and keep each pair's stored tally in step.
+      const votes = await ctx.db
+        .query('duplicateVotes')
+        .withIndex('by_user', (q) => q.eq('userId', userId))
+        .take(take())
+      for (const vote of votes) {
+        const pair = vote.eligible ? await ctx.db.get(vote.pairId) : null
+        if (pair) {
+          await ctx.db.patch(
+            pair._id,
+            vote.same ? { yes: Math.max(0, pair.yes - 1) } : { no: Math.max(0, pair.no - 1) },
+          )
+        }
+      }
+      await drop(votes)
+    }
     while (take() > 0) {
       const convo = await ctx.db
         .query('conversations')

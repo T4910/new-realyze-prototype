@@ -65,3 +65,15 @@ export function isDigestDue(s: NotificationSettings, now: number, lastSentAt: nu
   const minGap = { daily: 20, weekly: 6 * 24, monthly: 27 * 24 }[s.cadence] * 3_600_000
   return lastSentAt === undefined || now - lastSentAt >= minGap
 }
+
+/** Whole hours 0–23 and weekdays 0–6; fractional values would never match the hourly digest check. */
+export function isValidDigestTime(s: Pick<NotificationSettings, 'hour' | 'weekday'>) {
+  return (
+    Number.isInteger(s.hour) &&
+    s.hour >= 0 &&
+    s.hour <= 23 &&
+    Number.isInteger(s.weekday) &&
+    s.weekday >= 0 &&
+    s.weekday <= 6
+  )
+}

@@ -9,15 +9,15 @@ import { dateTime } from '#/lib/format'
 export function AccountTab() {
   const { data: viewer } = useQuery(convexQuery(api.users.viewer, {}))
   const navigate = useNavigate()
-  const { data: accounts } = useQuery({
+  const accountsQuery = useQuery({
     queryKey: ['auth', 'accounts'],
-    queryFn: async () => (await authClient.listAccounts()).data ?? [],
+    queryFn: async () => {
+      const res = await authClient.listAccounts()
+      if (res.error) throw new Error(res.error.message ?? 'Could not load your sign-in method')
+      return res.data
+    },
   })
-  const signInMethod = accounts?.some((a) => a.providerId === 'google')
-    ? 'google'
-    : accounts?.length
-      ? 'credential'
-      : undefined
+  const accounts = accountsQuery.data
   const [confirming, setConfirming] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -70,11 +70,15 @@ export function AccountTab() {
       <div className="panel p-4">
         <p className="m-0 font-semibold">Sign-in method</p>
         <p className="muted m-0 text-sm">
-          {signInMethod === 'google'
-            ? 'Google. Your Google account is how you sign in to Realyze.'
-            : signInMethod === 'credential'
-              ? 'Email and password (development only).'
-              : 'Loading…'}
+          {accountsQuery.isPending
+            ? 'Loading…'
+            : accountsQuery.isError
+              ? 'Could not load your sign-in method.'
+              : accounts?.some((a) => a.providerId === 'google')
+                ? 'Google. Your Google account is how you sign in to Realyze.'
+                : accounts?.length
+                  ? 'Email and password (development only).'
+                  : 'No sign-in method found.'}
         </p>
       </div>
       <div className="panel border-[var(--stale)] p-4">
