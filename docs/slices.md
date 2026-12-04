@@ -6,7 +6,7 @@ The implementation plan for [ADR 0001](./adr/0001-global-listing-index.md). Each
 
 - **Stack.** TanStack Start file routes, Convex as the database and backend, TanStack Query through `@convex-dev/react-query`, TanStack AI for chat and extraction, Tailwind for the UI.
 - **Checks that must pass:** `pnpm exec tsc --noEmit`, `pnpm exec tsc --noEmit -p convex`, `vp lint`, `vp fmt --check` and `vp test`.
-- **Tests.** Convex logic is tested with `convex-test` under `convex/**/*.test.ts`. Pure helpers are tested next to their source under `src/**/*.test.ts`.
+- **Tests.** Convex logic is tested with `convex-test` under `convex/**/*.test.ts`. Pure helpers are tested next to their source: `src/**/*.test.ts` for frontend helpers, and `convex/**/*.test.ts` for helpers shared with the backend (for example `convex/shared/`).
 - **Configuration.**
   - External services (Google OAuth, Anthropic, Firecrawl, Bright Data, ScrapingBee, Resend, Paystack) are read from environment variables. They are listed in `.env.example`, and in `docs/env.md` with where each one is set (the Convex dashboard or `.env.local`).
   - Code must not crash at import time when a key is missing. It fails with a clear error only when that feature is used.

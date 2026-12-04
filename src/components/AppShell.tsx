@@ -13,8 +13,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const drawer = useRef<HTMLDialogElement>(null)
   const location = useLocation()
 
-  // Close the mobile drawer whenever the route changes.
+  // Close the mobile drawer whenever the route changes, and when the viewport
+  // grows past the mobile breakpoint (a hidden modal would still block clicks).
   useEffect(() => setMenuOpen(false), [location.pathname])
+  useEffect(() => {
+    const desktop = window.matchMedia('(min-width: 768px)')
+    const onChange = () => {
+      if (desktop.matches) setMenuOpen(false)
+    }
+    desktop.addEventListener('change', onChange)
+    return () => desktop.removeEventListener('change', onChange)
+  }, [])
   useEffect(() => {
     const el = drawer.current
     if (!el) return

@@ -219,7 +219,7 @@ export default defineSchema({
     email: v.union(v.literal('none'), v.literal('pending'), v.literal('sent')),
   })
     .index('by_user', ['userId'])
-    .index('by_user_unread', ['userId', 'readAt'])
+    .index('by_user_inapp_unread', ['userId', 'showInApp', 'readAt'])
     .index('by_email', ['email'])
     .index('by_audience', ['audience']),
 
@@ -285,5 +285,7 @@ export default defineSchema({
     state: v.string(),
     codeVerifier: v.string(),
     createdAt: v.number(),
-  }).index('by_state', ['state']),
+  })
+    .index('by_state', ['state'])
+    .index('by_user', ['userId']),
 })

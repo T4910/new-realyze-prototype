@@ -60,6 +60,8 @@ export async function markUserDeleted(ctx: MutationCtx, authId: string) {
     email: `deleted+${user._id}@realyze.invalid`,
     name: undefined,
     image: undefined,
+    paystackAuthorization: undefined,
+    autoTopup: undefined,
     deletedAt: Date.now(),
   })
   await ctx.scheduler.runAfter(0, internal.users.purgeUserData, { userId: user._id })

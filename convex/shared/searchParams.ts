@@ -20,9 +20,10 @@ export type SearchParams = z.infer<typeof searchParamsSchema>
 export function normalizeSearchParams(p: SearchParams): SearchParams {
   const out: Record<string, unknown> = {}
   for (const [k, v] of Object.entries(p)) {
-    if (v === undefined || v === null || v === '') continue
+    if (v === undefined || v === null) continue
     if (typeof v === 'string') {
-      out[k] = k === 'currency' ? v.trim().toUpperCase() : keyOf(v)
+      const s = k === 'currency' ? v.trim().toUpperCase() : keyOf(v)
+      if (s) out[k] = s
     } else out[k] = v
   }
   if (typeof out.site === 'string') out.site = (out.site as string).replace(/^www\./, '')

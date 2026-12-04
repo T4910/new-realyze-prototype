@@ -9,7 +9,6 @@ export function normalizeListingUrl(input: string): string {
   url.protocol = 'https:'
   url.hostname = url.hostname.toLowerCase().replace(/^www\./, '')
   url.hash = ''
-  url.port = ''
   const kept = [...url.searchParams.entries()]
     .filter(([k]) => !k.toLowerCase().startsWith('utm_') && !TRACKING_PARAMS.has(k.toLowerCase()))
     .sort(([a, av], [b, bv]) => (a === b ? av.localeCompare(bv) : a.localeCompare(b)))

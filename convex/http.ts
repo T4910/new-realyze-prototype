@@ -3,6 +3,8 @@ import { authComponent, createAuth } from './auth'
 
 const http = httpRouter()
 
-authComponent.registerRoutes(http, createAuth)
+// Lazy: Better Auth is only constructed when an auth request arrives, so a
+// missing secret breaks sign-in with a clear error instead of the whole deployment.
+authComponent.registerRoutesLazy(http, createAuth)
 
 export default http

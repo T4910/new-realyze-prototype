@@ -32,8 +32,9 @@ export const viewer = query({
       .unique()
     const unread = await ctx.db
       .query('notifications')
-      .withIndex('by_user_unread', (q) => q.eq('userId', user._id).eq('readAt', undefined))
-      .filter((q) => q.eq(q.field('showInApp'), true))
+      .withIndex('by_user_inapp_unread', (q) =>
+        q.eq('userId', user._id).eq('showInApp', true).eq('readAt', undefined),
+      )
       .take(100)
     return {
       _id: user._id,
@@ -116,6 +117,13 @@ export const purgeUserData = internalMutation({
         await ctx.db
           .query('refreshUsage')
           .withIndex('by_user_day', (q) => q.eq('userId', userId))
+          .take(take()),
+      )
+    if (take() > 0)
+      await drop(
+        await ctx.db
+          .query('oauthStates')
+          .withIndex('by_user', (q) => q.eq('userId', userId))
           .take(take()),
       )
     if (take() > 0)

@@ -79,6 +79,23 @@ describe('account deletion', () => {
         })
       }
       await ctx.db.insert('refreshUsage', { userId, day: '2026-12-04', count: 3 })
+      await ctx.db.patch(userId, {
+        paystackAuthorization: {
+          code: 'AUTH_x',
+          email: 'gone@example.com',
+          last4: '4081',
+          brand: 'visa',
+          reusable: true,
+        },
+        autoTopup: { enabled: true, packId: 'pack_10', threshold: 100 },
+      })
+      await ctx.db.insert('oauthStates', {
+        userId,
+        provider: 'openrouter',
+        state: 's',
+        codeVerifier: 'v',
+        createdAt: 1,
+      })
       const { markUserDeleted } = await import('./lib/users')
       await markUserDeleted(ctx, 'gone')
     })
@@ -94,6 +111,9 @@ describe('account deletion', () => {
       const user = await ctx.db.get(userId)
       expect(user?.email).toBe(`deleted+${userId}@realyze.invalid`)
       expect(user?.deletedAt).toBeTypeOf('number')
+      expect(user?.paystackAuthorization).toBeUndefined()
+      expect(user?.autoTopup).toBeUndefined()
+      expect(await ctx.db.query('oauthStates').collect()).toHaveLength(0)
     })
   })
 })

@@ -47,6 +47,9 @@ export const authComponent = createClient<DataModel>(components.betterAuth, {
 export const { onCreate, onUpdate, onDelete } = authComponent.triggersApi()
 
 export const createAuth = (ctx: GenericCtx<DataModel>) => {
+  if (!process.env.BETTER_AUTH_SECRET) {
+    throw new Error('Auth is not configured: set BETTER_AUTH_SECRET on the Convex deployment')
+  }
   const googleClientId = process.env.GOOGLE_CLIENT_ID
   const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET
   return betterAuth({

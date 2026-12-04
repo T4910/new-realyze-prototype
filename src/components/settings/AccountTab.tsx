@@ -9,6 +9,15 @@ import { dateTime } from '#/lib/format'
 export function AccountTab() {
   const { data: viewer } = useQuery(convexQuery(api.users.viewer, {}))
   const navigate = useNavigate()
+  const { data: accounts } = useQuery({
+    queryKey: ['auth', 'accounts'],
+    queryFn: async () => (await authClient.listAccounts()).data ?? [],
+  })
+  const signInMethod = accounts?.some((a) => a.providerId === 'google')
+    ? 'google'
+    : accounts?.length
+      ? 'credential'
+      : undefined
   const [confirming, setConfirming] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -18,7 +27,14 @@ export function AccountTab() {
   async function deleteAccount() {
     setDeleting(true)
     setError(null)
-    const res = await authClient.deleteUser()
+    let res: Awaited<ReturnType<typeof authClient.deleteUser>>
+    try {
+      res = await authClient.deleteUser()
+    } catch {
+      setDeleting(false)
+      setError('Could not reach the server. Check your connection and try again.')
+      return
+    }
     if (res.error) {
       setDeleting(false)
       setError(
@@ -52,9 +68,13 @@ export function AccountTab() {
         </div>
       </div>
       <div className="panel p-4">
-        <p className="m-0 font-semibold">Signed in with Google</p>
+        <p className="m-0 font-semibold">Sign-in method</p>
         <p className="muted m-0 text-sm">
-          Your Google account is the only way to sign in to Realyze.
+          {signInMethod === 'google'
+            ? 'Google. Your Google account is how you sign in to Realyze.'
+            : signInMethod === 'credential'
+              ? 'Email and password (development only).'
+              : 'Loading…'}
         </p>
       </div>
       <div className="panel border-[var(--stale)] p-4">

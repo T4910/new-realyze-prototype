@@ -9,7 +9,8 @@ describe('normalizeListingUrl', () => {
     ['https://example.com/flat/12#gallery', 'https://example.com/flat/12'],
     ['https://example.com/flat?utm_source=x&b=2&a=1&fbclid=z', 'https://example.com/flat?a=1&b=2'],
     ['https://example.com/?ref=tw&id=9', 'https://example.com?id=9'],
-    ['https://example.com:8443/flat', 'https://example.com/flat'],
+    ['https://example.com:8443/flat', 'https://example.com:8443/flat'],
+    ['https://example.com:443/flat', 'https://example.com/flat'],
     ['  https://example.com/a//  ', 'https://example.com/a'],
   ])('%s → %s', (input, expected) => {
     expect(normalizeListingUrl(input)).toBe(expected)
