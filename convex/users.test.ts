@@ -177,11 +177,9 @@ describe('updateNotificationSettings', () => {
     const { api } = await import('./_generated/api')
     const { DEFAULT_NOTIFICATION_SETTINGS } = await import('./shared/notifications')
     await expect(
-      t
-        .withIdentity({ subject: 'n' })
-        .mutation(api.users.updateNotificationSettings, {
-          settings: { ...DEFAULT_NOTIFICATION_SETTINGS, hour: 8.5 },
-        }),
+      t.withIdentity({ subject: 'n' }).mutation(api.users.updateNotificationSettings, {
+        settings: { ...DEFAULT_NOTIFICATION_SETTINGS, hour: 8.5 },
+      }),
     ).rejects.toThrow('Invalid digest time')
   })
 })
