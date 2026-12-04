@@ -2,6 +2,7 @@ import { ConvexError } from 'convex/values'
 import type { Id } from '../_generated/dataModel'
 import type { MutationCtx } from '../_generated/server'
 import type { LedgerKind } from '../validators'
+import { maybeScheduleAutoTopup } from './autoTopup'
 
 export class InsufficientCredits extends ConvexError<{
   code: 'INSUFFICIENT_CREDITS'
@@ -14,7 +15,8 @@ export class InsufficientCredits extends ConvexError<{
 
 /**
  * The only way to change a balance. Writes the ledger row in the same
- * mutation and refuses a debit that would go below zero.
+ * mutation and refuses a debit that would go below zero. A debit that leaves
+ * the balance under the user's auto top-up threshold schedules a top-up.
  */
 export async function applyCredit(
   ctx: MutationCtx,
@@ -38,5 +40,6 @@ export async function applyCredit(
     description,
     refId,
   })
+  if (delta < 0) await maybeScheduleAutoTopup(ctx, user, balanceAfter)
   return { balanceAfter, ledgerId }
 }

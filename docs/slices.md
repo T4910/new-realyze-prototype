@@ -278,6 +278,14 @@ Delivers:
   - When a debit leaves the balance below the user's threshold, it charges the saved authorisation for the chosen pack, through a scheduled action.
 - The Buy credits tab: packs, auto top-up controls, the re-check price table, and receipts (a payments list).
 
+How it is built:
+
+- Packs live in `CREDIT_PACKS` in `convex/shared/pricing.ts`.
+- `payments.initializePayment` checks Paystack is configured, records a pending payment and returns Paystack's checkout URL. Paystack sends the user back to `/dashboard?settings=buy`.
+- `convex/paystackWebhook.ts` (routed at `/paystack/webhook`) checks the signature before parsing the body. `payments.applyChargeSuccess` credits by reference, once, and refuses a charge below the pack price. The webhook answers 501 when `PAYSTACK_SECRET_KEY` is missing.
+- Auto top-up: `applyCredit` calls `maybeScheduleAutoTopup` (`convex/lib/autoTopup.ts`) after every debit. Under the threshold, with a saved reusable card, it records a pending `auto_topup` payment and schedules `payments.chargeAutoTopup`, which calls Paystack's `charge_authorization`. A pending top-up from the last 15 minutes blocks another. The webhook for the same reference is then a no-op.
+- Removing the saved card turns auto top-up off.
+
 Acceptance:
 
 1. A test shows that a webhook with a bad signature is rejected (401) and changes nothing.
