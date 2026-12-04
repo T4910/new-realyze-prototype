@@ -7,7 +7,8 @@ import { authClient } from '#/lib/auth-client'
 import { dateTime } from '#/lib/format'
 
 export function AccountTab() {
-  const { data: viewer } = useQuery(convexQuery(api.users.viewer, {}))
+  const viewerQuery = useQuery(convexQuery(api.users.viewer, {}))
+  const viewer = viewerQuery.data
   const navigate = useNavigate()
   const accountsQuery = useQuery({
     queryKey: ['auth', 'accounts'],
@@ -47,7 +48,14 @@ export function AccountTab() {
     await authClient.signOut().catch(() => undefined)
     await navigate({ to: '/' })
   }
-  if (!viewer) return null
+  if (viewerQuery.isPending) return <p className="muted">Loading your account…</p>
+  if (viewerQuery.isError || !viewer) {
+    return (
+      <p className="text-[var(--stale)]" role="alert">
+        Could not load your account. Close settings and try again.
+      </p>
+    )
+  }
 
   return (
     <div className="space-y-6">

@@ -23,6 +23,8 @@ function SignIn() {
   const [error, setError] = useState<string | null>(null)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  // Explicit mode: a wrong password must say so, not fall through to sign-up.
+  const [mode, setMode] = useState<'sign-in' | 'sign-up'>('sign-in')
 
   return (
     <main className="grid min-h-dvh place-items-center px-4">
@@ -51,14 +53,10 @@ function SignIn() {
               e.preventDefault()
               setError(null)
               try {
-                let res = await authClient.signIn.email({ email, password })
-                if (res.error?.status === 401) {
-                  res = (await authClient.signUp.email({
-                    email,
-                    password,
-                    name: email.split('@')[0],
-                  })) as typeof res
-                }
+                const res =
+                  mode === 'sign-in'
+                    ? await authClient.signIn.email({ email, password })
+                    : await authClient.signUp.email({ email, password, name: email.split('@')[0] })
                 if (res.error) setError(res.error.message ?? 'Sign-in failed')
                 else window.location.href = callbackURL
               } catch {
@@ -85,7 +83,19 @@ function SignIn() {
               minLength={8}
             />
             <button type="submit" className="btn w-full">
-              Sign in or create test account
+              {mode === 'sign-in' ? 'Sign in' : 'Create test account'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm w-full"
+              onClick={() => {
+                setError(null)
+                setMode(mode === 'sign-in' ? 'sign-up' : 'sign-in')
+              }}
+            >
+              {mode === 'sign-in'
+                ? 'Need a test account? Create one'
+                : 'Have a test account? Sign in'}
             </button>
           </form>
         )}
