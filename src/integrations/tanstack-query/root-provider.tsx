@@ -7,9 +7,9 @@ export function getContext() {
     throw new Error('Missing VITE_CONVEX_URL environment variable')
   }
 
-  // Convex queries flow through TanStack Query: `useQuery(convexQuery(api.x.y, args))`
-  // gets Convex's realtime updates plus Query's caching and SSR dehydration.
-  const convexQueryClient = new ConvexQueryClient(convexUrl)
+  // expectAuth: hold queries until the Better Auth token is known, so SSR and
+  // the first client render agree.
+  const convexQueryClient = new ConvexQueryClient(convexUrl, { expectAuth: true })
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: {

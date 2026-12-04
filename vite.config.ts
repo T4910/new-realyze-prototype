@@ -44,6 +44,14 @@ const config = defineConfig({
     options: { typeAware: true, typeCheck: true },
   },
   resolve: { tsconfigPaths: true },
+  // Better Auth's Convex adapter must be bundled for SSR.
+  ssr: { noExternal: ['@convex-dev/better-auth'] },
+  test: {
+    // Convex functions run in convex-test's edge-runtime environment.
+    environment: 'edge-runtime',
+    server: { deps: { inline: ['convex-test'] } },
+    include: ['convex/**/*.test.ts', 'src/**/*.test.ts'],
+  },
   plugins: lazyPlugins(() => [devtools(), tailwindcss(), tanstackStart(), viteReact()]),
 })
 

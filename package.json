@@ -18,7 +18,6 @@
   },
   "dependencies": {
     "@convex-dev/better-auth": "0.13.1",
-    "@convex-dev/rate-limiter": "^0.4.3",
     "@convex-dev/react-query": "0.1.0",
     "@convex-dev/resend": "^0.2.10",
     "@tailwindcss/vite": "^4.1.18",

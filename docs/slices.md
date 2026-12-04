@@ -16,6 +16,7 @@ The implementation plan for [ADR 0001](./adr/0001-global-listing-index.md). Each
 ## Slice 1: auth, users, schema and app shell
 
 Delivers:
+
 - Better Auth through `@convex-dev/better-auth`, with Google as the only social provider.
 - The `api/auth/$` route.
 - A `users` table, linked to the auth user, with `role: 'user' | 'admin'`, `credits`, `createdAt`, `lastAccessedAt` and `settings`.
@@ -32,6 +33,7 @@ Delivers:
 - The template demo routes and components (`src/routes/demo`, `demo-*`, guitars, todos and products) are removed.
 
 Acceptance:
+
 1. `convex/schema.ts` defines all of these tables: `users`, `creditLedger`, `conversations`, `messages`, `listings`, `listingSnapshots`, `searchPages`, `scrapeJobs`, `siteConfigs`, `rawPages`, `favorites`, `notifications`, `listingDuplicates`, `duplicateVotes`, `listingGroups`, `refreshUsage`, `payments` and `providerCredentials`. Each has the indexes its queries use.
 2. A test shows that the first `ensureUser` call for a new auth user creates a `users` row with 2 credits and one `welcome` ledger row, and that a second call creates neither.
 3. A test shows that an email in `ADMIN_EMAILS` gets `role: 'admin'`, and that other emails get `user`.
@@ -41,6 +43,7 @@ Acceptance:
 ## Slice 2: `fetchPage` and the provider trial
 
 Delivers:
+
 - `convex/scraping/fetchPage.ts`, exporting `fetchPage(url, { provider, apiKey? })`, which returns `{ markdown, finalUrl, statusCode, provider }` or throws a typed `ScrapeError` with `kind: 'blocked' | 'not_found' | 'rate_limited' | 'provider_error' | 'timeout'`.
 - Firecrawl, Bright Data Web Unlocker and ScrapingBee implementations behind that one interface.
 - Provider choice: the site's configured provider, or the fallback after two `blocked` errors in a row for that site.
@@ -51,6 +54,7 @@ Delivers:
 - A seed list of `siteConfigs` for the Nigerian portals named in the old agent's tasks config. `zillow.com`, `realtor.com` and `redfin.com` are seeded with `enabled: false`.
 
 Acceptance:
+
 1. Unit tests with a mocked `fetch` cover each provider's request shape and the mapping of its errors to `ScrapeError` kinds.
 2. A test shows that a site falls back to its configured fallback provider after two consecutive `blocked` results, and that one success resets the count.
 3. `fetchPage` refuses a URL whose host is not an enabled site, by throwing `ScrapeError` of kind `blocked` before any network call.
@@ -59,6 +63,7 @@ Acceptance:
 ## Slice 3: extraction into listings, snapshots and raw pages
 
 Delivers:
+
 - `src/lib/listing-schema.ts` (shared): the Zod schema from the ADR (price, rooms, location, property type enum, images, amenities, contact, listed date, raw text, status).
 - `normalizeListingUrl(url)`: lower-cases the host, removes `www.`, removes tracking parameters (`utm_*`, `fbclid`, `gclid`, `ref`), sorts the remaining query parameters, and removes the trailing slash and the hash.
 - An extraction action that uses TanStack AI structured output with that schema, on our server key, never a user's key.
@@ -70,6 +75,7 @@ Delivers:
 - Raw markdown is stored in Convex file storage, with a `rawPages` row (`storageId`, `size`, `listingId`, `createdAt`).
 
 Acceptance:
+
 1. A table-driven test for `normalizeListingUrl`.
 2. Tests show that `upsertListing`:
    - Called twice with identical data, creates one listing and one snapshot.
@@ -81,6 +87,7 @@ Acceptance:
 ## Slice 4: agent tools and the chat UI
 
 Delivers:
+
 - A chat server route at `/api/chat`:
   - Requires a session.
   - Charges 0.5 credits per user message, through a ledger row of kind `chat`, before calling the model. A user's own AI key skips the charge in slice 13.
@@ -103,6 +110,7 @@ Delivers:
 - Cards come from listing IDs through live Convex queries. They show the image, title, area, price, any price change since the first snapshot, bedrooms and bathrooms, type, a freshness dot (green under 24 hours, amber up to 7 days, red after that), the number of sources when grouped, ♡ and ↗.
 
 Acceptance:
+
 1. A test shows `searchParamsKey` is order-independent and ignores case and whitespace in location strings.
 2. A test shows that `searchListings` returns indexed listings that match the filters and excludes listings whose status is `removed`, `sold` or `let`.
 3. A test shows that a chat turn charges exactly 0.5 credits with one ledger row, and is refused when the balance is too low.
@@ -112,6 +120,7 @@ Acceptance:
 ## Slice 5: listing views, freshness and refresh
 
 Delivers:
+
 - A compact listing view inside the properties panel, with ← Back, ♡, ↗ and ⤢ (opens `/listings/$id`).
 - `/listings/$id`, which is public:
   - Gallery, details, amenities, contact.
@@ -126,6 +135,7 @@ Delivers:
   - It is refused when the balance is too low.
 
 Acceptance:
+
 1. Tests cover:
    - Cooldown: a second refresh within the hour does not scrape and does not charge.
    - The 21st refresh in one day charges 0.1 credits.
@@ -136,6 +146,7 @@ Acceptance:
 ## Slice 6: scrape jobs, back-off and site config
 
 Delivers:
+
 - `scrapeJobs`:
   - Keyed by normalised URL, or by the search-page key.
   - Statuses: `queued`, `running`, `succeeded` and `failed`.
@@ -149,6 +160,7 @@ Delivers:
   - Code reads it, with the ADR defaults when a field is missing.
 
 Acceptance:
+
 1. A test shows that two concurrent requests for one URL produce one job.
 2. A test shows that a failed job schedules a retry with a growing delay, and that a site in back-off is skipped.
 3. Tests show that TTLs come from `siteConfigs` when they are set, and fall back to the defaults when they are not.
@@ -156,6 +168,7 @@ Acceptance:
 ## Slice 7: credits ledger and the Credits & usage tab
 
 Delivers:
+
 - A single `applyCredit(userId, delta, kind, meta)` helper. Kinds:
   - `welcome`, `chat`, `refresh`, `recheck`
   - `purchase`, `auto_topup`
@@ -166,6 +179,7 @@ Delivers:
   - The activity log, paginated and filterable by kind, with CSV export.
 
 Acceptance:
+
 1. A test shows that `applyCredit` refuses a debit that would make the balance negative, and leaves no ledger row.
 2. A test shows that the balance always equals the sum of the user's ledger rows, after a mixed sequence of charges.
 3. The CSV export contains exactly the filtered rows.
@@ -173,6 +187,7 @@ Acceptance:
 ## Slice 8: favorites, re-checks, dashboard, notifications and Resend
 
 Delivers:
+
 - Favorites:
   - Fields: `userId`, `listingId`, `checkFrequency`, `lastCheckedAt`, `nextCheckAt`, `paused`.
   - `checkFrequency` is one of `none`, `6h`, `12h`, `24h`, `72h` or `7d`, and defaults to `24h`.
@@ -199,6 +214,7 @@ Delivers:
   - Each email has a link to `/?settings=notifications`.
 
 Acceptance:
+
 1. Tests cover:
    - A re-check of a fresh listing charges nothing.
    - A due re-check charges the right price for its frequency.
@@ -209,6 +225,7 @@ Acceptance:
 ## Slice 9: Paystack, Buy credits and auto top-up
 
 Delivers:
+
 - Credit packs in a config file, priced in naira (for example 10, 50 and 120 credits).
 - `initializePayment(packId)` calls Paystack's initialize endpoint, creates a pending `payments` row and returns the authorisation URL.
 - A Convex HTTP route at `/paystack/webhook`:
@@ -221,6 +238,7 @@ Delivers:
 - The Buy credits tab: packs, auto top-up controls, the re-check price table, and receipts (a payments list).
 
 Acceptance:
+
 1. A test shows that a webhook with a bad signature is rejected (401) and changes nothing.
 2. A test shows that the same `charge.success` delivered twice credits once.
 3. A test shows that auto top-up is scheduled when the balance falls below the threshold, and not when auto top-up is off.
@@ -228,6 +246,7 @@ Acceptance:
 ## Slice 10: duplicate scoring, voting and listing groups
 
 Delivers:
+
 - `scoreDuplicatePair(a, b)`, a pure function returning `{ score, reasons[] }`. It compares:
   - Price within 5%, the same bedrooms, bathrooms and property type, and the same area or city.
   - Title similarity, and whether the phone numbers or image URLs overlap.
@@ -244,6 +263,7 @@ Delivers:
   - Search returns one card per group, with its sources.
 
 Acceptance:
+
 1. Unit tests for `scoreDuplicatePair` with near-identical, different and borderline pairs.
 2. Voting tests cover:
    - Ineligible votes are ignored.
@@ -256,6 +276,7 @@ Acceptance:
 ## Slice 11: storage eviction for raw pages
 
 Delivers:
+
 - The budget comes from the `RAW_PAGE_BUDGET_BYTES` environment variable, defaulting to 5 GB.
 - Usage is the sum of `rawPages.size`, kept in a counter row so it isn't recomputed each time.
 - A daily cron:
@@ -266,6 +287,7 @@ Delivers:
   - If usage is still above 80%, it creates an admin notification.
 
 Acceptance:
+
 1. Tests cover:
    - Nothing is deleted under 80%.
    - Pages unviewed for over 60 days are deleted first, oldest first, and deletion stops at 70%.
@@ -277,6 +299,7 @@ Acceptance:
 ## Slice 12: the admin page
 
 Delivers `/admin`, which only admins can open; for anyone else, the server rejects every query and mutation it uses. It shows:
+
 - **Sites table:**
   - Last scraped, success rate over 24 hours and 7 days, back-off state, provider and fallback, enabled.
   - Editable listing TTL, hard limit and search-page TTL.
@@ -286,12 +309,14 @@ Delivers `/admin`, which only admins can open; for anyone else, the server rejec
 - **Scraping spend:** pages per provider over 30 days, multiplied by each provider's price per page, which is set in config.
 
 Acceptance:
+
 1. A test shows that every admin query and mutation throws for a non-admin user.
 2. A test shows that a `siteConfigs` edit made from the admin page is used by the TTL logic.
 
 ## Slice 13: bring your own keys and the Providers tab
 
 Delivers:
+
 - `providerCredentials`, holding:
   - `userId`, `provider`, `kind` (`api_key` or `oauth`), `ciphertext`, `iv`, `last4`, `verifiedAt`, `createdAt`.
   - Providers are `openai`, `anthropic`, `gemini`, `openrouter`, `chatgpt`, `firecrawl`, `brightdata` and `scrapingbee`.
@@ -313,6 +338,7 @@ Delivers:
 - The Providers tab is shown with a "coming soon" label for each provider whose environment flag is unset.
 
 Acceptance:
+
 1. A test shows that encrypt → decrypt round-trips, and that no query returns `ciphertext` or `iv`.
 2. Tests show that a chat turn with a working user AI key charges no credits, and that one with a failing key follows `onKeyFailure`.
 3. A test shows that a refresh using a user scraper key charges no credits but still respects the cooldown.

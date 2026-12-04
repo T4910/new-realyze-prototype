@@ -1,14 +1,286 @@
 import { defineSchema, defineTable } from 'convex/server'
 import { v } from 'convex/values'
+import {
+  vCheckFrequency,
+  vCredentialProvider,
+  vExtractedListing,
+  vLedgerKind,
+  vListingStatus,
+  vNotificationKind,
+  vNotificationSettings,
+  vPrice,
+  vScrapeProvider,
+  vSearchParams,
+} from './validators'
 
 export default defineSchema({
-  products: defineTable({
+  /** App users. `authId` is the Better Auth user id (the JWT subject). */
+  users: defineTable({
+    authId: v.string(),
+    email: v.string(),
+    name: v.optional(v.string()),
+    image: v.optional(v.string()),
+    role: v.union(v.literal('user'), v.literal('admin')),
+    /** Integer hundredths of a credit. Only changed by `applyCredit`. */
+    credits: v.number(),
+    createdAt: v.number(),
+    conversationCount: v.number(),
+    notificationSettings: v.optional(vNotificationSettings),
+    lastDigestSentAt: v.optional(v.number()),
+    autoTopup: v.optional(
+      v.object({ enabled: v.boolean(), packId: v.string(), threshold: v.number() }),
+    ),
+    paystackAuthorization: v.optional(
+      v.object({
+        code: v.string(),
+        email: v.string(),
+        last4: v.string(),
+        brand: v.string(),
+        reusable: v.boolean(),
+      }),
+    ),
+    onKeyFailure: v.optional(v.union(v.literal('fallback_to_credits'), v.literal('stop'))),
+    preferredChatProvider: v.optional(vCredentialProvider),
+  })
+    .index('by_authId', ['authId'])
+    .index('by_email', ['email']),
+
+  creditLedger: defineTable({
+    userId: v.id('users'),
+    delta: v.number(),
+    balanceAfter: v.number(),
+    kind: vLedgerKind,
+    description: v.string(),
+    refId: v.optional(v.string()),
+  })
+    .index('by_user', ['userId'])
+    .index('by_user_kind', ['userId', 'kind'])
+    .index('by_ref', ['refId']),
+
+  refreshUsage: defineTable({
+    userId: v.id('users'),
+    /** UTC day, YYYY-MM-DD. */
+    day: v.string(),
+    count: v.number(),
+  }).index('by_user_day', ['userId', 'day']),
+
+  conversations: defineTable({
+    userId: v.id('users'),
     title: v.string(),
-    imageId: v.string(),
-    price: v.number(),
-  }),
-  todos: defineTable({
+    updatedAt: v.number(),
+  }).index('by_user_updated', ['userId', 'updatedAt']),
+
+  messages: defineTable({
+    conversationId: v.id('conversations'),
+    role: v.union(v.literal('user'), v.literal('assistant')),
+    /** The TanStack AI UI message, kept as-is for re-hydrating the chat. */
+    uiMessage: v.any(),
     text: v.string(),
-    completed: v.boolean(),
-  }),
+    listingIds: v.array(v.id('listings')),
+    searchSummary: v.optional(
+      v.object({
+        fromIndex: v.number(),
+        liveSites: v.array(v.object({ site: v.string(), count: v.number(), ok: v.boolean() })),
+      }),
+    ),
+  }).index('by_conversation', ['conversationId']),
+
+  listings: defineTable({
+    url: v.string(),
+    siteHost: v.string(),
+    ...vExtractedListing.fields,
+    cityKey: v.optional(v.string()),
+    areaKey: v.optional(v.string()),
+    countryKey: v.optional(v.string()),
+    searchText: v.string(),
+    firstSeenAt: v.number(),
+    lastScrapedAt: v.number(),
+    lastRefreshedAt: v.optional(v.number()),
+    lastAccessedAt: v.optional(v.number()),
+    groupId: v.optional(v.id('listingGroups')),
+  })
+    .index('by_url', ['url'])
+    .index('by_site', ['siteHost'])
+    .index('by_group', ['groupId'])
+    .index('by_city_type', ['cityKey', 'propertyType'])
+    .index('by_status_city', ['status', 'cityKey'])
+    .searchIndex('search_text', {
+      searchField: 'searchText',
+      filterFields: ['status', 'propertyType', 'listingType', 'cityKey', 'countryKey', 'siteHost'],
+    }),
+
+  /** Change-only history of a listing's volatile fields. */
+  listingSnapshots: defineTable({
+    listingId: v.id('listings'),
+    at: v.number(),
+    price: vPrice,
+    status: vListingStatus,
+    availability: v.union(v.string(), v.null()),
+  }).index('by_listing', ['listingId', 'at']),
+
+  searchPages: defineTable({
+    key: v.string(),
+    siteHost: v.string(),
+    params: vSearchParams,
+    url: v.string(),
+    listingIds: v.array(v.id('listings')),
+    scrapedAt: v.number(),
+  }).index('by_key_site', ['key', 'siteHost']),
+
+  scrapeJobs: defineTable({
+    /** Normalised listing URL, or `search:<siteHost>:<paramsKey>`. */
+    key: v.string(),
+    kind: v.union(v.literal('listing'), v.literal('search')),
+    url: v.string(),
+    siteHost: v.string(),
+    status: v.union(
+      v.literal('queued'),
+      v.literal('running'),
+      v.literal('succeeded'),
+      v.literal('failed'),
+    ),
+    attempts: v.number(),
+    nextAttemptAt: v.optional(v.number()),
+    provider: v.optional(vScrapeProvider),
+    /** Whose quota pays: our keys or the requesting user's own scraper key. */
+    payer: v.union(v.literal('system'), v.literal('user_key')),
+    requestedBy: v.optional(v.id('users')),
+    searchParams: v.optional(vSearchParams),
+    error: v.optional(v.object({ kind: v.string(), message: v.string() })),
+    listingId: v.optional(v.id('listings')),
+    searchPageId: v.optional(v.id('searchPages')),
+    startedAt: v.optional(v.number()),
+    finishedAt: v.optional(v.number()),
+  })
+    .index('by_key', ['key'])
+    .index('by_status', ['status'])
+    .index('by_site', ['siteHost']),
+
+  siteConfigs: defineTable({
+    host: v.string(),
+    name: v.string(),
+    country: v.string(),
+    enabled: v.boolean(),
+    provider: vScrapeProvider,
+    fallbackProvider: v.optional(vScrapeProvider),
+    /** `{query}`-style template for a results page; see scraping/sites.ts. */
+    searchUrlTemplate: v.optional(v.string()),
+    listingTtlMs: v.optional(v.number()),
+    hardLimitMs: v.optional(v.number()),
+    searchTtlMs: v.optional(v.number()),
+    consecutiveBlocks: v.number(),
+    consecutiveFailures: v.number(),
+    useFallback: v.boolean(),
+    backoffUntil: v.optional(v.number()),
+    lastScrapedAt: v.optional(v.number()),
+  }).index('by_host', ['host']),
+
+  rawPages: defineTable({
+    listingId: v.optional(v.id('listings')),
+    searchPageId: v.optional(v.id('searchPages')),
+    storageId: v.id('_storage'),
+    size: v.number(),
+    /** Last time the listing page was viewed, or creation time. */
+    lastAccessedAt: v.number(),
+  })
+    .index('by_listing', ['listingId'])
+    .index('by_lastAccessed', ['lastAccessedAt']),
+
+  /** Named running totals, e.g. raw page bytes. */
+  counters: defineTable({ name: v.string(), value: v.number() }).index('by_name', ['name']),
+
+  favorites: defineTable({
+    userId: v.id('users'),
+    listingId: v.id('listings'),
+    checkFrequency: vCheckFrequency,
+    nextCheckAt: v.optional(v.number()),
+    lastCheckedAt: v.optional(v.number()),
+    paused: v.boolean(),
+    pausedReason: v.optional(v.string()),
+    createdAt: v.number(),
+  })
+    .index('by_user', ['userId'])
+    .index('by_user_listing', ['userId', 'listingId'])
+    .index('by_listing', ['listingId'])
+    .index('by_due', ['paused', 'nextCheckAt']),
+
+  notifications: defineTable({
+    userId: v.optional(v.id('users')),
+    /** Admin notifications have no user and `audience: 'admin'`. */
+    audience: v.union(v.literal('user'), v.literal('admin')),
+    kind: v.union(vNotificationKind, v.literal('admin_alert')),
+    listingId: v.optional(v.id('listings')),
+    title: v.string(),
+    body: v.string(),
+    readAt: v.optional(v.number()),
+    showInApp: v.boolean(),
+    email: v.union(v.literal('none'), v.literal('pending'), v.literal('sent')),
+  })
+    .index('by_user', ['userId'])
+    .index('by_user_unread', ['userId', 'readAt'])
+    .index('by_email', ['email'])
+    .index('by_audience', ['audience']),
+
+  listingDuplicates: defineTable({
+    /** `listingA` < `listingB` by id string, so each pair is stored once. */
+    listingA: v.id('listings'),
+    listingB: v.id('listings'),
+    score: v.number(),
+    reasons: v.array(v.string()),
+    status: v.union(v.literal('suggested'), v.literal('confirmed'), v.literal('rejected')),
+    yes: v.number(),
+    no: v.number(),
+    decidedAt: v.optional(v.number()),
+    overriddenBy: v.optional(v.id('users')),
+  })
+    .index('by_pair', ['listingA', 'listingB'])
+    .index('by_listingA', ['listingA'])
+    .index('by_listingB', ['listingB'])
+    .index('by_status', ['status']),
+
+  duplicateVotes: defineTable({
+    pairId: v.id('listingDuplicates'),
+    userId: v.id('users'),
+    same: v.boolean(),
+    eligible: v.boolean(),
+  })
+    .index('by_pair_user', ['pairId', 'userId'])
+    .index('by_pair', ['pairId']),
+
+  listingGroups: defineTable({ size: v.number() }),
+
+  payments: defineTable({
+    userId: v.id('users'),
+    reference: v.string(),
+    packId: v.string(),
+    credits: v.number(),
+    amountKobo: v.number(),
+    kind: v.union(v.literal('purchase'), v.literal('auto_topup')),
+    status: v.union(v.literal('pending'), v.literal('success'), v.literal('failed')),
+    authorizationUrl: v.optional(v.string()),
+    paidAt: v.optional(v.number()),
+  })
+    .index('by_reference', ['reference'])
+    .index('by_user', ['userId']),
+
+  providerCredentials: defineTable({
+    userId: v.id('users'),
+    provider: vCredentialProvider,
+    kind: v.union(v.literal('api_key'), v.literal('oauth')),
+    ciphertext: v.string(),
+    iv: v.string(),
+    last4: v.string(),
+    verifiedAt: v.optional(v.number()),
+    /** OAuth access-token expiry, when known. */
+    expiresAt: v.optional(v.number()),
+  }).index('by_user_provider', ['userId', 'provider']),
+
+  /** PKCE verifiers for in-flight OAuth connects (OpenRouter, ChatGPT). */
+  oauthStates: defineTable({
+    userId: v.id('users'),
+    provider: vCredentialProvider,
+    state: v.string(),
+    codeVerifier: v.string(),
+    createdAt: v.number(),
+  }).index('by_state', ['state']),
 })

@@ -5,14 +5,17 @@ Realyze used to scrape portals on every chat message and pass listings around as
 ## Decisions
 
 **Catalogue and identity**
+
 - One global `listings` table. Chats and favorites reference listing IDs.
 - A listing's identity is its normalised details URL.
 - Duplicates found across portals are never merged. See Duplicates below.
 
 **How it fills**
+
 - Lazily, from chat, for now. It is designed so a proactive crawler can be added later without changing the schema.
 
 **Extraction**
+
 - Each scraped page is turned into a schema with TanStack AI structured output and Zod, at scrape time:
   - price `{amount, currency, period}` plus the raw text
   - bedrooms and bathrooms as integers
@@ -22,6 +25,7 @@ Realyze used to scrape portals on every chat message and pass listings around as
 - There is no AI summary field for now.
 
 **Freshness**
+
 - Fields are either **volatile** (price, status, availability) or **stable**. Only volatile fields expire.
 - Defaults:
   - A listing is fresh for 24 hours, with a hard limit of 7 days.
@@ -32,10 +36,12 @@ Realyze used to scrape portals on every chat message and pass listings around as
 - Listings that disappear get `status: removed | sold | let`. They are kept, but left out of new searches.
 
 **Search**
+
 - Convex filters plus a full-text search index. No vector search yet.
 - Cached search pages are keyed by a stable hash of normalised parameters, not the raw query text: site, country, city or area, property type, bedroom range, price range and currency, and buy or rent.
 
 **Scraping**
+
 - Scraping runs in Convex actions behind a `fetchPage(url)` interface.
 - Firecrawl is the primary provider.
 - The fallback applies per site, or after Firecrawl is blocked twice. It is Bright Data Web Unlocker, or ScrapingBee where Bright Data's compliance rules refuse a site.
@@ -46,6 +52,7 @@ Realyze used to scrape portals on every chat message and pass listings around as
   - Failures back off exponentially and feed into site health.
 
 **Refresh**
+
 - Users can refresh a listing manually. Each listing has a one-hour cooldown, and everyone shares the refreshed result.
 - Users get 20 free refreshes a day. After that, each costs 0.1 credits from the same balance as chat messages.
 - Favorites are re-checked on their own `check_frequency` by Convex crons.
@@ -54,6 +61,7 @@ Realyze used to scrape portals on every chat message and pass listings around as
 - Credits are bought through Paystack, priced in naira, as packs with optional auto top-up. There are no subscriptions.
 
 **Duplicates**
+
 - Rule scoring suggests pairs, with image hashing added later. There are no embeddings.
 - Every suggested pair is shown to users as a "possible duplicate" with vote buttons. Nothing waits on an admin.
 - A pair is decided at 20 or more eligible votes with at least 75% agreement, and reopens if agreement drops below 60%.
@@ -62,6 +70,7 @@ Realyze used to scrape portals on every chat message and pass listings around as
 - Confirmed pairs join a transitive `listingGroups` cluster. Search shows one card per group, listing every source. Each listing keeps its own row, history and URL, so a wrong decision can be undone.
 
 **Raw pages**
+
 - Scraped markdown is kept in Convex file storage. A `rawPages` table tracks each file's size and the listing's `lastAccessedAt`, which only a view of the listing page updates.
 - Storage has a 5 GB budget, with a daily cron:
   - It runs when usage passes 80%.
@@ -70,6 +79,7 @@ Realyze used to scrape portals on every chat message and pass listings around as
   - It never deletes pages viewed within 30 days, and alerts the admin if usage is still too high.
 
 **Access**
+
 - Better Auth through `@convex-dev/better-auth`, with Google sign-in only.
 - `users.role` is `user` or `admin`. Admins are set by the `ADMIN_EMAILS` environment variable.
 - New users get 2 credits.
@@ -77,6 +87,7 @@ Realyze used to scrape portals on every chat message and pass listings around as
 - Chat, refresh, votes and favorites need sign-in.
 
 **Bring your own keys** (a later slice)
+
 - Users can connect their own AI access: Sign in with ChatGPT, OpenRouter OAuth, or OpenAI, Anthropic or Gemini keys. It only pays for chat replies. Extraction always runs on our key, because it needs structured output that plan-backed requests don't allow and it feeds the shared catalogue.
 - Users can add their own Firecrawl, Bright Data or ScrapingBee key, which then pays for their live scrapes, refreshes and re-checks.
   - The results go into the global index without showing whose key fetched them.
@@ -86,6 +97,7 @@ Realyze used to scrape portals on every chat message and pass listings around as
 - If a user's key fails, a per-user setting chooses between falling back to credits (the default) and stopping. When a ChatGPT plan hits its cap, the user is asked before continuing on credits.
 
 **Admin page**
+
 - A sites table: last scraped, success rate over 24 hours and 7 days, back-off state, provider, enabled, and freshness settings.
 - Recent scrape jobs, failures first.
 - Duplicate pairs with vote counts and an override control.
@@ -93,6 +105,7 @@ Realyze used to scrape portals on every chat message and pass listings around as
 - Scraping spend by provider.
 
 **Fresh start**
+
 - This is a new project. Nothing is migrated from the old Django/Postgres deployment.
 
 ## Considered Options

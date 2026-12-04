@@ -23,9 +23,6 @@ importers:
       '@convex-dev/better-auth':
         specifier: 0.13.1
         version: 0.13.1(@standard-schema/spec@1.1.0)(better-auth@1.7.25(@opentelemetry/api@1.10.0)(@tanstack/react-start@1.170.0(@types/react@19.3.3)(@voidzero-dev/vite-plus-core@8.4.0(@types/node@22.20.7)(esbuild@0.27.0)(jiti@2.7.0)(tsrs@7.1.0-beta.tsrs7)(typescript@6.0.3))(esbuild@0.27.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(solid-js@1.9.20)(vitest@5.1.2))(convex@1.51.1(react@19.3.1))(prettier@3.10.2)(react@19.3.1)(typescript@6.0.3)
-      '@convex-dev/rate-limiter':
-        specifier: ^0.4.3
-        version: 0.4.3(@standard-schema/spec@1.1.0)(convex@1.51.1(react@19.3.1))(prettier@3.10.2)(react@19.3.1)(typescript@6.0.3)(zod@4.6.7)
       '@convex-dev/react-query':
         specifier: 0.1.0
         version: 0.1.0(@tanstack/react-query@5.108.4(@types/react@19.3.3)(react@19.3.1))(convex@1.51.1(react@19.3.1))
@@ -336,11 +333,6 @@ packages:
   '@cfworker/json-schema@4.1.8':
     resolution: {integrity: sha512-VwbbNDbsYFimYnp9xSdm37HwWj8EAomlWWdPB37wzxUF6CREMB5jXvJB2+/EwLiOVmbyotefzWekLWCwVhMM8Q==}
 
-  '@convex-dev/batch-worker@0.3.5':
-    resolution: {integrity: sha512-kTxLGy1TXRN6WLcENcoRWWnvPshv1sIZp2EpPqGqCB4FxDI7m8tEHUr+jCLdhGtSZT1UHkWtb1w8YYuEzTxHWQ==}
-    peerDependencies:
-      convex: ^1.43.0
-
   '@convex-dev/batch-worker@0.3.7':
     resolution: {integrity: sha512-3d5ePCKj8TMXE874Sf7c6n++a0+VfjyxD/ycKLuyMvU4t1m1jeuYzREHtNmOA5eNLqIKxhwvf7Kp/24+sQDmYg==}
     peerDependencies:
@@ -357,15 +349,6 @@ packages:
     resolution: {integrity: sha512-+oBPsBfFbzdxiF/9XaaTQmVnvDlvEfg/c69/v8LxTbw4VLuiflIKlfnPQL8OS0azXQQ11hcPWHmU8ytFmHKDXA==}
     peerDependencies:
       convex: ^1.24.8
-      react: ^18.2.0 || ^19.0.0
-    peerDependenciesMeta:
-      react:
-        optional: true
-
-  '@convex-dev/rate-limiter@0.4.3':
-    resolution: {integrity: sha512-IXIEGbZBANC5B23pGmIui7p49kSiltNWyJ7wX7nFmkR396X/Oj9ebgScgxSJMAW7DkhpUtt1NAnQHhjB0v6a/A==}
-    peerDependencies:
-      convex: ^1.43.0
       react: ^18.2.0 || ^19.0.0
     peerDependenciesMeta:
       react:
@@ -3764,18 +3747,6 @@ snapshots:
 
   '@cfworker/json-schema@4.1.8': {}
 
-  '@convex-dev/batch-worker@0.3.5(@standard-schema/spec@1.1.0)(convex@1.51.1(react@19.3.1))(prettier@3.10.2)(react@19.3.1)(typescript@6.0.3)(zod@4.6.7)':
-    dependencies:
-      convex: 1.51.1(react@19.3.1)
-      convex-helpers: 0.1.138(@standard-schema/spec@1.1.0)(convex@1.51.1(react@19.3.1))(prettier@3.10.2)(react@19.3.1)(typescript@6.0.3)(zod@4.6.7)
-    transitivePeerDependencies:
-      - '@standard-schema/spec'
-      - hono
-      - prettier
-      - react
-      - typescript
-      - zod
-
   '@convex-dev/batch-worker@0.3.7(@standard-schema/spec@1.1.0)(convex@1.51.1(react@19.3.1))(prettier@3.10.2)(react@19.3.1)(typescript@6.0.3)(zod@4.6.7)':
     dependencies:
       convex: 1.51.1(react@19.3.1)
@@ -3811,19 +3782,6 @@ snapshots:
       convex: 1.51.1(react@19.3.1)
     optionalDependencies:
       react: 19.3.1
-
-  '@convex-dev/rate-limiter@0.4.3(@standard-schema/spec@1.1.0)(convex@1.51.1(react@19.3.1))(prettier@3.10.2)(react@19.3.1)(typescript@6.0.3)(zod@4.6.7)':
-    dependencies:
-      '@convex-dev/batch-worker': 0.3.5(@standard-schema/spec@1.1.0)(convex@1.51.1(react@19.3.1))(prettier@3.10.2)(react@19.3.1)(typescript@6.0.3)(zod@4.6.7)
-      convex: 1.51.1(react@19.3.1)
-    optionalDependencies:
-      react: 19.3.1
-    transitivePeerDependencies:
-      - '@standard-schema/spec'
-      - hono
-      - prettier
-      - typescript
-      - zod
 
   '@convex-dev/react-query@0.1.0(@tanstack/react-query@5.108.4(@types/react@19.3.3)(react@19.3.1))(convex@1.51.1(react@19.3.1))':
     dependencies:

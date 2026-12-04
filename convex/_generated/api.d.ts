@@ -8,29 +8,75 @@
  * @module
  */
 
+import type * as auth from "../auth.js";
+import type * as conversations from "../conversations.js";
+import type * as http from "../http.js";
+import type * as lib_auth from "../lib/auth.js";
+import type * as lib_credits from "../lib/credits.js";
+import type * as lib_time from "../lib/time.js";
+import type * as lib_users from "../lib/users.js";
+import type * as shared_duplicates from "../shared/duplicates.js";
+import type * as shared_freshness from "../shared/freshness.js";
+import type * as shared_listing from "../shared/listing.js";
+import type * as shared_notifications from "../shared/notifications.js";
+import type * as shared_pricing from "../shared/pricing.js";
+import type * as shared_searchParams from "../shared/searchParams.js";
+import type * as shared_url from "../shared/url.js";
+import type * as users from "../users.js";
+import type * as validators from "../validators.js";
+
 import type {
   ApiFromModules,
   FilterApi,
   FunctionReference,
-} from 'convex/server'
-import type * as todos from '../todos.js'
+} from "convex/server";
+
+declare const fullApi: ApiFromModules<{
+  auth: typeof auth;
+  conversations: typeof conversations;
+  http: typeof http;
+  "lib/auth": typeof lib_auth;
+  "lib/credits": typeof lib_credits;
+  "lib/time": typeof lib_time;
+  "lib/users": typeof lib_users;
+  "shared/duplicates": typeof shared_duplicates;
+  "shared/freshness": typeof shared_freshness;
+  "shared/listing": typeof shared_listing;
+  "shared/notifications": typeof shared_notifications;
+  "shared/pricing": typeof shared_pricing;
+  "shared/searchParams": typeof shared_searchParams;
+  "shared/url": typeof shared_url;
+  users: typeof users;
+  validators: typeof validators;
+}>;
 
 /**
- * A utility for referencing Convex functions in your app's API.
+ * A utility for referencing Convex functions in your app's public API.
  *
  * Usage:
  * ```js
  * const myFunctionReference = api.myModule.myFunction;
  * ```
  */
-declare const fullApi: ApiFromModules<{
-  todos: typeof todos
-}>
 export declare const api: FilterApi<
   typeof fullApi,
-  FunctionReference<any, 'public'>
->
+  FunctionReference<any, "public">
+>;
+
+/**
+ * A utility for referencing Convex functions in your app's internal API.
+ *
+ * Usage:
+ * ```js
+ * const myFunctionReference = internal.myModule.myFunction;
+ * ```
+ */
 export declare const internal: FilterApi<
   typeof fullApi,
-  FunctionReference<any, 'internal'>
->
+  FunctionReference<any, "internal">
+>;
+
+export declare const components: {
+  betterAuth: import("@convex-dev/better-auth/_generated/component.js").ComponentApi<"betterAuth">;
+  resend: import("@convex-dev/resend/_generated/component.js").ComponentApi<"resend">;
+};
