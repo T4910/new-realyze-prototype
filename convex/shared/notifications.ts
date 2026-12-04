@@ -42,7 +42,7 @@ export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
     price_rise: false,
     status_change: true,
     back_on_market: false,
-    low_credits: true,
+    low_credits: false,
   },
   cadence: 'daily',
   hour: 8,
@@ -76,4 +76,77 @@ export function isValidDigestTime(s: Pick<NotificationSettings, 'hour' | 'weekda
     s.weekday >= 0 &&
     s.weekday <= 6
   )
+}
+
+type ChangeSide = {
+  title: string
+  price: { amount: number | null; currency: string }
+  status: 'active' | 'under_offer' | 'removed' | 'sold' | 'let'
+}
+
+export type ListingChange = {
+  kind: Exclude<NotificationKind, 'low_credits'>
+  title: string
+  body: string
+}
+
+const GONE = new Set(['removed', 'sold', 'let'])
+const GONE_LABEL = { removed: 'was taken down', sold: 'was sold', let: 'was let' } as const
+
+function formatAmount(amount: number, currency: string) {
+  try {
+    return new Intl.NumberFormat('en', {
+      style: 'currency',
+      currency,
+      currencyDisplay: 'narrowSymbol',
+      maximumFractionDigits: 0,
+    }).format(amount)
+  } catch {
+    return `${currency} ${amount.toLocaleString('en')}`
+  }
+}
+
+/**
+ * The notifications a change between two versions of a listing produces: a
+ * price drop or rise (same currency only), the listing going (sold, let or
+ * removed), or coming back on the market.
+ */
+export function listingChanges(before: ChangeSide, after: ChangeSide): ListingChange[] {
+  const out: ListingChange[] = []
+  const a = before.price
+  const b = after.price
+  if (a.amount != null && b.amount != null && a.currency === b.currency && a.amount !== b.amount) {
+    const from = formatAmount(a.amount, a.currency)
+    const to = formatAmount(b.amount, b.currency)
+    out.push(
+      b.amount < a.amount
+        ? {
+            kind: 'price_drop',
+            title: `Price drop: ${after.title}`,
+            body: `Now ${to}, down from ${from}.`,
+          }
+        : {
+            kind: 'price_rise',
+            title: `Price rise: ${after.title}`,
+            body: `Now ${to}, up from ${from}.`,
+          },
+    )
+  }
+  if (before.status !== after.status) {
+    if (GONE.has(after.status) && !GONE.has(before.status)) {
+      const what = GONE_LABEL[after.status as keyof typeof GONE_LABEL]
+      out.push({
+        kind: 'status_change',
+        title: `${after.title} ${what}`,
+        body: `The listing ${what}.`,
+      })
+    } else if (GONE.has(before.status) && !GONE.has(after.status)) {
+      out.push({
+        kind: 'back_on_market',
+        title: `Back on the market: ${after.title}`,
+        body: 'The listing is available again.',
+      })
+    }
+  }
+  return out
 }

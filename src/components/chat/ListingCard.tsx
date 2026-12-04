@@ -1,8 +1,9 @@
-import { ArrowUpRight, Bath, BedDouble, Heart } from 'lucide-react'
+import { ArrowUpRight, Bath, BedDouble } from 'lucide-react'
 import type { ListingCard as Card } from '../../../convex/listings/queries'
 import { formatAgo, freshnessOf } from '../../../convex/shared/freshness'
 import type { FreshnessConfig } from '../../../convex/shared/freshness'
 import type { PropertyType } from '../../../convex/shared/listing'
+import { FavoriteButton } from '#/components/listing/FavoriteButton'
 import { money } from '#/lib/format'
 
 const FRESHNESS_LABEL = {
@@ -140,15 +141,7 @@ export function ListingCard({
         <div className="mt-auto flex items-center justify-between pt-2">
           <span className="muted truncate text-[11px]">{card.siteHost}</span>
           <div className="relative z-10 flex gap-1">
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              disabled
-              title="Saving listings arrives with favorites"
-              aria-label="Save listing (coming soon)"
-            >
-              <Heart size={15} />
-            </button>
+            <FavoriteButton listingId={card._id} title={card.title} />
             <a
               className="btn btn-ghost btn-sm"
               href={card.url}

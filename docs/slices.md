@@ -245,6 +245,15 @@ Delivers:
   - Instant emails, plus a digest cron that groups unsent notifications by the user's chosen timing.
   - Each email has a link to `/?settings=notifications`.
 
+How it is built:
+
+- `convex/favorites.ts`: add, remove and `setFrequency` (which also resumes a paused favorite), `watchedIds` for ♡ states, and `list` for the dashboard. ♡ on cards and in the panel, and Watch on the listing page, all use `FavoriteButton`.
+- `convex/recheck.ts`: the 15-minute cron takes up to 100 due favorites (leasing them for 15 minutes so a dead run can't lose them), groups them by listing and schedules one `recheckListing` per listing. Inside a group, the first stale favorite pays and scrapes through the job queue; the rest then find the listing fresh and pay nothing. A failed scrape is refunded once.
+- Snapshots notify watchers: `snapshot()` in `listings/store.ts` calls `notifyWatchers`, which turns the change into `price_drop`, `price_rise`, `status_change` or `back_on_market` notifications (`listingChanges` in `shared/notifications.ts`). `notifyUser` applies each user's per-kind settings.
+- Email goes through `deliverEmail` in `convex/lib/email.ts` (the Resend component). Without `RESEND_API_KEY` and `EMAIL_FROM` nothing is sent and notifications stay `pending`, so nothing is lost. `emails.sendInstant` handles `instant` timing; the hourly `emails.sendDigests` sends each due user one email and marks the notifications sent.
+- Opening the dashboard marks in-app notifications read, which clears the sidebar badge.
+- Low credits emails are off by default, matching the defaults above (email for price drops and sold or let only).
+
 Acceptance:
 
 1. Tests cover:

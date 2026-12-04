@@ -2,10 +2,12 @@ import { Link } from '@tanstack/react-router'
 import type { FunctionReturnType } from 'convex/server'
 import { ArrowUpRight, Bell, Mail, Phone } from 'lucide-react'
 import type { api } from '../../../convex/_generated/api'
+import type { Id } from '../../../convex/_generated/dataModel'
 import { formatAgo } from '../../../convex/shared/freshness'
 import { FreshnessDot, TYPE_LABEL } from '#/components/chat/ListingCard'
 import { useNow } from '#/components/chat/useListingCards'
 import { money } from '#/lib/format'
+import { FavoriteButton } from './FavoriteButton'
 import { Gallery } from './Gallery'
 import { PriceHistory } from './PriceHistory'
 import { RefreshButton } from './RefreshButton'
@@ -21,7 +23,17 @@ const STATUS_LABEL = {
 } as const
 
 /** Watching (price and status alerts) arrives with favorites; signed-out visitors are asked to sign in. */
-function WatchButton({ signedIn, returnTo }: { signedIn: boolean; returnTo: string }) {
+function WatchButton({
+  signedIn,
+  returnTo,
+  listingId,
+  title,
+}: {
+  signedIn: boolean
+  returnTo: string
+  listingId: Id<'listings'>
+  title: string
+}) {
   if (!signedIn) {
     return (
       <Link to="/sign-in" search={{ redirect: returnTo }} className="btn btn-sm">
@@ -29,11 +41,7 @@ function WatchButton({ signedIn, returnTo }: { signedIn: boolean; returnTo: stri
       </Link>
     )
   }
-  return (
-    <button type="button" className="btn btn-sm" disabled title="Watching arrives with favorites">
-      <Bell size={14} aria-hidden /> Watch
-    </button>
-  )
+  return <FavoriteButton listingId={listingId} title={title} variant="watch" />
 }
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -112,7 +120,7 @@ export function ListingDetails({
             signedIn={signedIn}
             returnTo={returnTo}
           />
-          <WatchButton signedIn={signedIn} returnTo={returnTo} />
+          <WatchButton signedIn={signedIn} returnTo={returnTo} listingId={l._id} title={l.title} />
           <a className="btn btn-sm" href={l.url} target="_blank" rel="noopener noreferrer">
             <ArrowUpRight size={14} aria-hidden /> View on {l.siteHost}
           </a>

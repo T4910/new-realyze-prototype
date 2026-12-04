@@ -2,9 +2,10 @@ import { useEffect, useRef } from 'react'
 import { Link } from '@tanstack/react-router'
 import { convexQuery } from '@convex-dev/react-query'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeft, ArrowUpRight, Heart, Maximize2, X } from 'lucide-react'
+import { ArrowLeft, ArrowUpRight, Maximize2, X } from 'lucide-react'
 import { api } from '../../../convex/_generated/api'
 import type { Id } from '../../../convex/_generated/dataModel'
+import { FavoriteButton } from '#/components/listing/FavoriteButton'
 import { ListingDetails } from '#/components/listing/ListingDetails'
 import { ListingCard } from './ListingCard'
 import { useListingCards, useNow } from './useListingCards'
@@ -111,7 +112,8 @@ function CompactListing({
   closeRef: React.RefObject<HTMLButtonElement | null>
 }) {
   const page = useQuery(convexQuery(api.listings.queries.page, { id }))
-  const url = page.data?.listing.url
+  const listing = page.data?.listing
+  const url = listing?.url
   return (
     <>
       <header className="flex items-center justify-between gap-2 border-b border-[var(--line)] px-2 py-2">
@@ -119,15 +121,7 @@ function CompactListing({
           <ArrowLeft size={16} aria-hidden /> Back
         </button>
         <div className="flex items-center gap-1">
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            disabled
-            title="Saving listings arrives with favorites"
-            aria-label="Save listing (coming soon)"
-          >
-            <Heart size={15} />
-          </button>
+          {listing && <FavoriteButton listingId={listing._id} title={listing.title} />}
           {url && (
             <a
               className="btn btn-ghost btn-sm"

@@ -2,6 +2,7 @@ import { v } from 'convex/values'
 import type { Doc, Id } from '../_generated/dataModel'
 import { internalMutation } from '../_generated/server'
 import type { MutationCtx } from '../_generated/server'
+import { notifyWatchers } from '../lib/notify'
 import { keyOf, listingSearchText, volatileChanged } from '../shared/listing'
 import type { ExtractedCard, ExtractedListing } from '../shared/listing'
 import { hostOf, normalizeListingUrl } from '../shared/url'
@@ -24,7 +25,16 @@ function locationKeys(location: ExtractedListing['location']) {
   }
 }
 
-async function snapshot(ctx: MutationCtx, listing: Doc<'listings'>, at: number) {
+/**
+ * Records the listing's volatile fields. When it changed from an earlier
+ * version, everyone watching it is notified.
+ */
+async function snapshot(
+  ctx: MutationCtx,
+  listing: Doc<'listings'>,
+  at: number,
+  before?: Doc<'listings'>,
+) {
   await ctx.db.insert('listingSnapshots', {
     listingId: listing._id,
     at,
@@ -32,6 +42,7 @@ async function snapshot(ctx: MutationCtx, listing: Doc<'listings'>, at: number) 
     status: listing.status,
     availability: listing.availability,
   })
+  if (before) await notifyWatchers(ctx, before, listing)
 }
 
 /**
@@ -71,7 +82,7 @@ export async function upsertListingFromDetail(
 
   const changed = volatileChanged(existing, data)
   await ctx.db.patch(existing._id, fields)
-  if (changed) await snapshot(ctx, (await ctx.db.get(existing._id))!, now)
+  if (changed) await snapshot(ctx, (await ctx.db.get(existing._id))!, now, existing)
   return { listingId: existing._id, created: false, changed }
 }
 
@@ -132,7 +143,7 @@ export async function upsertListingFromCard(
     bathrooms: existing.bathrooms ?? card.bathrooms,
     images: existing.images.length ? existing.images : card.imageUrl ? [card.imageUrl] : [],
   })
-  if (changed) await snapshot(ctx, (await ctx.db.get(existing._id))!, now)
+  if (changed) await snapshot(ctx, (await ctx.db.get(existing._id))!, now, existing)
   return { listingId: existing._id, created: false, changed }
 }
 
@@ -261,6 +272,6 @@ export const markRemoved = internalMutation({
     if (!listing || listing.status === 'removed') return
     const now = Date.now()
     await ctx.db.patch(listing._id, { status: 'removed', lastScrapedAt: now })
-    await snapshot(ctx, (await ctx.db.get(listing._id))!, now)
+    await snapshot(ctx, (await ctx.db.get(listing._id))!, now, listing)
   },
 })
