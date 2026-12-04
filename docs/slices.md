@@ -65,15 +65,17 @@ Acceptance:
 
 Delivers:
 
-- `src/lib/listing-schema.ts` (shared): the Zod schema from the ADR (price, rooms, location, property type enum, images, amenities, contact, listed date, raw text, status).
+- `convex/shared/listing.ts` (shared with the app): the Zod schema from the ADR (price, rooms, location, property type enum, images, amenities, contact, listed date, raw text, status), a smaller card schema for search results, and `volatileChanged`.
 - `normalizeListingUrl(url)`: lower-cases the host, removes `www.`, removes tracking parameters (`utm_*`, `fbclid`, `gclid`, `ref`), sorts the remaining query parameters, and removes the trailing slash and the hash.
 - An extraction action that uses TanStack AI structured output with that schema, on our server key, never a user's key.
-- An `upsertListing` mutation:
+- `convex/listings/store.ts`: `saveDetail` (the `upsertListing` of this slice), `saveSearchPage` and `markRemoved`:
   - Inserts or updates the listing by normalised URL.
   - Writes a `listingSnapshots` row only when a volatile field (price amount, currency or period, status, availability) changed, or when the listing is new.
-  - Sets `lastScrapedAt`.
-- Search-page extraction: a results page becomes a list of listing URLs plus partial fields.
-- Raw markdown is stored in Convex file storage, with a `rawPages` row (`storageId`, `size`, `listingId`, `createdAt`).
+  - Sets `lastScrapedAt`, and `detailScrapedAt` when the full page was read.
+- Search-page extraction: a results page becomes a list of listing URLs plus partial fields (cards). A card never overwrites richer detail fields; it only updates price and status and fills blanks. Cards from other hosts are dropped.
+- `convex/listings/pipeline.ts`: internal actions `scrapeListing` and `scrapeSearchPage` that run fetch → extract → store. A `not_found` page marks a known listing removed.
+- The extraction model is `EXTRACTION_MODEL` (default `claude-haiku-5-5`).
+- Raw markdown is stored in Convex file storage, with a `rawPages` row (`storageId`, `size`, `listingId` or `searchPageId`, `createdAt`). One raw page is kept per owner, and a `rawPageBytes` counter tracks total size for the slice 12 budget.
 
 Acceptance:
 

@@ -97,6 +97,8 @@ export default defineSchema({
     searchText: v.string(),
     firstSeenAt: v.number(),
     lastScrapedAt: v.number(),
+    /** When the details page itself was last scraped; unset for listings only seen on a results page. */
+    detailScrapedAt: v.optional(v.number()),
     lastRefreshedAt: v.optional(v.number()),
     lastAccessedAt: v.optional(v.number()),
     groupId: v.optional(v.id('listingGroups')),
@@ -186,6 +188,7 @@ export default defineSchema({
     lastAccessedAt: v.number(),
   })
     .index('by_listing', ['listingId'])
+    .index('by_searchPage', ['searchPageId'])
     .index('by_lastAccessed', ['lastAccessedAt']),
 
   /** Named running totals, e.g. raw page bytes. */

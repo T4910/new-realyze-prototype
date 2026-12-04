@@ -27,6 +27,7 @@ Nothing fails at import time when a key is missing. The feature that needs it th
 | `ADMIN_EMAILS`                             | 1     | admin role     | Comma-separated, case-insensitive. Applied when a user first signs in.                               |
 | `DEV_PASSWORD_LOGIN`                       | 1     | testing        | `true` enables email + password sign-in. Never on production.                                        |
 | `ANTHROPIC_API_KEY`                        | 3     | extraction     | Our key. Extraction never uses a user's key.                                                         |
+| `EXTRACTION_MODEL`                         | 3     | extraction     | Optional. Model id for extraction; defaults to `claude-haiku-5-5`.                                   |
 | `FIRECRAWL_API_KEY`                        | 2     | scraping       | Primary provider.                                                                                    |
 | `BRIGHTDATA_API_TOKEN`, `BRIGHTDATA_ZONE`  | 2     | scraping       | Web Unlocker fallback.                                                                               |
 | `SCRAPINGBEE_API_KEY`                      | 2     | scraping       | Fallback where Bright Data refuses a site.                                                           |

@@ -72,17 +72,26 @@ export const extractedListingSchema = z.object({
 })
 export type ExtractedListing = z.infer<typeof extractedListingSchema>
 
-/** What extraction produces from a search results page. */
+/**
+ * What extraction produces from a search results page: one card per listing,
+ * with whatever the card shows. Fields a card doesn't show are null; they are
+ * filled in when the details page is scraped.
+ */
+export const extractedCardSchema = z.object({
+  url: z.string().describe('Absolute URL of the listing details page'),
+  title: z.string(),
+  price: priceSchema,
+  bedrooms: z.number().int().nonnegative().nullable(),
+  bathrooms: z.number().int().nonnegative().nullable(),
+  location: locationSchema,
+  propertyType: z.enum(PROPERTY_TYPES),
+  listingType: z.enum(LISTING_TYPES),
+  imageUrl: z.string().nullable(),
+})
+export type ExtractedCard = z.infer<typeof extractedCardSchema>
+
 export const extractedSearchPageSchema = z.object({
-  listings: z.array(
-    z.object({
-      url: z.string().describe('Absolute URL of the listing details page'),
-      title: z.string(),
-      priceRaw: z.string().nullable(),
-      imageUrl: z.string().nullable(),
-      locationRaw: z.string().nullable(),
-    }),
-  ),
+  listings: z.array(extractedCardSchema),
 })
 export type ExtractedSearchPage = z.infer<typeof extractedSearchPageSchema>
 
@@ -105,3 +114,27 @@ export function volatileChanged(a: VolatileFields, b: VolatileFields) {
 /** Lower-cased, trimmed, single-spaced. Used for filter keys. */
 export const keyOf = (s: string | null | undefined) =>
   s ? s.trim().toLowerCase().replace(/\s+/g, ' ') : undefined
+
+/** The text the full-text search index matches against. */
+export function listingSearchText(l: {
+  title: string
+  description?: string | null
+  location: { raw: string; area?: string | null; city?: string | null; region?: string | null }
+  propertyType: string
+  listingType: string
+  amenities?: string[]
+}) {
+  return [
+    l.title,
+    l.location.area,
+    l.location.city,
+    l.location.region,
+    l.location.raw,
+    l.propertyType,
+    l.listingType,
+    ...(l.amenities ?? []),
+    l.description?.slice(0, 2000),
+  ]
+    .filter(Boolean)
+    .join(' \n')
+}
