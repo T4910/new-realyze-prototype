@@ -9,6 +9,7 @@ import { TOOL, didSearch, turnResults } from '#/lib/chat/turn-results'
 import { Composer } from './Composer'
 import { ListingCard } from './ListingCard'
 import { PropertiesPanel } from './PropertiesPanel'
+import type { PanelState } from './PropertiesPanel'
 import { SearchedLine } from './SearchedLine'
 import { useListingCards, useNow } from './useListingCards'
 
@@ -26,7 +27,7 @@ export function ChatView({
   /** Sent once on mount: the message typed on the new-chat page. */
   firstMessage?: string
 }) {
-  const [panelIds, setPanelIds] = useState<Id<'listings'>[] | null>(null)
+  const [panel, setPanel] = useState<PanelState | null>(null)
   const [errorStatus, setErrorStatus] = useState<number | undefined>()
   const { messages, sendMessage, isLoading, error, stop, reload } = useChat({
     // Never re-send automatically: every request is a charged message.
@@ -56,7 +57,7 @@ export function ChatView({
     bottomRef.current?.scrollIntoView({ block: 'end' })
   }, [messages])
 
-  const closePanel = useCallback(() => setPanelIds(null), [])
+  const closePanel = useCallback(() => setPanel(null), [])
 
   return (
     <div className="flex min-h-0 flex-1">
@@ -71,7 +72,7 @@ export function ChatView({
                   <AssistantMessage
                     message={m}
                     streaming={isLoading && i === messages.length - 1}
-                    onViewAll={setPanelIds}
+                    onOpenPanel={setPanel}
                   />
                 )}
               </li>
@@ -90,7 +91,7 @@ export function ChatView({
           <p className="muted mt-1 text-center text-[11px]">Each message costs 0.5 credits.</p>
         </div>
       </div>
-      {panelIds && <PropertiesPanel ids={panelIds} onClose={closePanel} />}
+      {panel && <PropertiesPanel state={panel} onChange={setPanel} onClose={closePanel} />}
     </div>
   )
 }
@@ -129,11 +130,11 @@ function activity(parts: Part[]): string | null {
 function AssistantMessage({
   message,
   streaming,
-  onViewAll,
+  onOpenPanel,
 }: {
   message: UIMessage
   streaming: boolean
-  onViewAll: (ids: Id<'listings'>[]) => void
+  onOpenPanel: (state: PanelState) => void
 }) {
   const results = useMemo(() => turnResults(message.parts), [message.parts])
   const text = textOf(message.parts)
@@ -152,13 +153,23 @@ function AssistantMessage({
         </div>
       )}
       {results.listingIds.length > 0 && (
-        <InlineCards ids={results.listingIds} onViewAll={() => onViewAll(results.listingIds)} />
+        <InlineCards
+          ids={results.listingIds}
+          onOpen={(openId) => onOpenPanel({ ids: results.listingIds, openId })}
+        />
       )}
     </div>
   )
 }
 
-function InlineCards({ ids, onViewAll }: { ids: Id<'listings'>[]; onViewAll: () => void }) {
+function InlineCards({
+  ids,
+  onOpen,
+}: {
+  ids: Id<'listings'>[]
+  /** Opens the panel on one listing, or on the list with null. */
+  onOpen: (id: Id<'listings'> | null) => void
+}) {
   const first = useMemo(() => ids.slice(0, INLINE_CARDS), [ids])
   const { data: cards } = useListingCards(first)
   const now = useNow()
@@ -166,10 +177,12 @@ function InlineCards({ ids, onViewAll }: { ids: Id<'listings'>[]; onViewAll: () 
     <div className="flex flex-col gap-2">
       <div className="grid gap-3 sm:grid-cols-3">
         {cards
-          ? cards.map((c) => <ListingCard key={c._id} card={c} now={now} />)
+          ? cards.map((c) => (
+              <ListingCard key={c._id} card={c} now={now} onOpen={() => onOpen(c._id)} />
+            ))
           : first.map((id) => <div key={id} className="panel aspect-[4/5] animate-pulse" />)}
       </div>
-      <button type="button" className="btn btn-sm self-start" onClick={onViewAll}>
+      <button type="button" className="btn btn-sm self-start" onClick={() => onOpen(null)}>
         View all {ids.length}
       </button>
     </div>

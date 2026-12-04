@@ -22,6 +22,7 @@ import type * as listings_extract from "../listings/extract.js";
 import type * as listings_fixtures from "../listings/fixtures.js";
 import type * as listings_pipeline from "../listings/pipeline.js";
 import type * as listings_queries from "../listings/queries.js";
+import type * as listings_refresh from "../listings/refresh.js";
 import type * as listings_store from "../listings/store.js";
 import type * as scraping_actions from "../scraping/actions.js";
 import type * as scraping_fetchPage from "../scraping/fetchPage.js";
@@ -63,6 +64,7 @@ declare const fullApi: ApiFromModules<{
   "listings/fixtures": typeof listings_fixtures;
   "listings/pipeline": typeof listings_pipeline;
   "listings/queries": typeof listings_queries;
+  "listings/refresh": typeof listings_refresh;
   "listings/store": typeof listings_store;
   "scraping/actions": typeof scraping_actions;
   "scraping/fetchPage": typeof scraping_fetchPage;

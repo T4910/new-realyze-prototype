@@ -1,7 +1,8 @@
 import { v } from 'convex/values'
 import type { Doc } from '../_generated/dataModel'
-import { query } from '../_generated/server'
+import { mutation, query } from '../_generated/server'
 import type { QueryCtx } from '../_generated/server'
+import { cooldownEndsAt } from './refresh'
 
 /** Most cards one call returns; the properties panel pages through more. */
 export const MAX_CARDS = 100
@@ -97,5 +98,70 @@ export const get = query({
     if (!l) return null
     const { searchText: _searchText, ...listing } = l
     return listing
+  },
+})
+
+/** Price history points shown on the listing page, newest last. */
+const HISTORY_LIMIT = 100
+const MAX_SOURCES = 20
+
+/**
+ * Everything the public listing page shows: the listing, every source in its
+ * duplicate group, price history and when it can next be refreshed.
+ */
+export const page = query({
+  args: { id: v.id('listings') },
+  handler: async (ctx, { id }) => {
+    const l = await ctx.db.get(id)
+    if (!l) return null
+    const { searchText: _searchText, ...listing } = l
+    const history = (
+      await ctx.db
+        .query('listingSnapshots')
+        .withIndex('by_listing', (q) => q.eq('listingId', id))
+        .order('desc')
+        .take(HISTORY_LIMIT)
+    )
+      .reverse()
+      .map((s) => ({ at: s.at, price: s.price, status: s.status }))
+    const members = l.groupId
+      ? await ctx.db
+          .query('listings')
+          .withIndex('by_group', (q) => q.eq('groupId', l.groupId))
+          .take(MAX_SOURCES)
+      : [l]
+    const sources = members.map((m) => ({
+      _id: m._id,
+      siteHost: m.siteHost,
+      url: m.url,
+      price: m.price,
+      status: m.status,
+      lastScrapedAt: m.lastScrapedAt,
+    }))
+    return { listing, history, sources, cooldownEndsAt: cooldownEndsAt(l) }
+  },
+})
+
+/** Views closer together than this don't write again. */
+const VIEW_WRITE_INTERVAL_MS = 10 * 60 * 1000
+
+/**
+ * A view of the listing page: the only thing that sets `lastAccessedAt`, on the
+ * listing and its raw page (which keeps the raw page from being evicted).
+ * Public, since signed-out visitors view listings too.
+ */
+export const recordView = mutation({
+  args: { id: v.id('listings') },
+  handler: async (ctx, { id }) => {
+    const l = await ctx.db.get(id)
+    if (!l) return
+    const now = Date.now()
+    if (l.lastAccessedAt && now - l.lastAccessedAt < VIEW_WRITE_INTERVAL_MS) return
+    await ctx.db.patch(id, { lastAccessedAt: now })
+    const raw = await ctx.db
+      .query('rawPages')
+      .withIndex('by_listing', (q) => q.eq('listingId', id))
+      .first()
+    if (raw) await ctx.db.patch(raw._id, { lastAccessedAt: now })
   },
 })

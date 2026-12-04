@@ -145,6 +145,13 @@ Delivers:
   - **20 free refreshes per user per day.** After that, each refresh costs 0.1 credits, with a ledger row of kind `refresh`.
   - It is refused when the balance is too low.
 
+How it is built:
+
+- `convex/listings/refresh.ts` splits a refresh into three steps. `claim` (a mutation) checks the cooldown, counts the day's free refreshes in `refreshUsage`, charges when needed and marks the listing as refreshed, all in one transaction, so two clicks can't both pass. The action then scrapes. If the scrape fails, `release` gives back the free refresh or the 0.1 credits and restores the listing's previous refresh time.
+- The cooldown counts from the later of the last detail scrape and the last refresh.
+- `listings.queries.page` is public and returns the listing, its price history, its sources and when the cooldown ends. `recordView` writes `lastAccessedAt` on the listing and its raw page at most once every 10 minutes.
+- Watch is shown but disabled until slice 8; possible duplicates arrive with slice 10.
+
 Acceptance:
 
 1. Tests cover:

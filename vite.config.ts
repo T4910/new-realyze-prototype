@@ -52,7 +52,13 @@ const config = defineConfig({
     server: { deps: { inline: ['convex-test'] } },
     include: ['convex/**/*.test.ts', 'src/**/*.test.ts'],
   },
-  plugins: lazyPlugins(() => [devtools(), tailwindcss(), tanstackStart(), viteReact()]),
+  plugins: lazyPlugins(() => [
+    // Console piping echoes logs between browser and server in a loop that freezes the page.
+    devtools({ consolePiping: { enabled: false } }),
+    tailwindcss(),
+    tanstackStart(),
+    viteReact(),
+  ]),
 })
 
 export default config

@@ -9,7 +9,7 @@ const FRESHNESS_LABEL = {
   aging: 'Checked this week',
   stale: 'Not checked for over a week',
 }
-const TYPE_LABEL: Record<PropertyType, string> = {
+export const TYPE_LABEL: Record<PropertyType, string> = {
   apartment: 'Apartment',
   house: 'House',
   duplex: 'Duplex',
@@ -56,10 +56,19 @@ export function FreshnessDot({ lastScrapedAt, now }: { lastScrapedAt: number; no
   )
 }
 
-export function ListingCard({ card, now }: { card: Card; now: number }) {
+export function ListingCard({
+  card,
+  now,
+  onOpen,
+}: {
+  card: Card
+  now: number
+  /** Opens the listing's compact view. */
+  onOpen?: () => void
+}) {
   const place = [card.area, card.city].filter(Boolean).join(', ') || card.locationRaw
   return (
-    <article className="panel flex min-w-0 flex-col overflow-hidden">
+    <article className="panel relative flex min-w-0 flex-col overflow-hidden">
       <div className="relative aspect-[4/3] bg-[var(--panel-muted)]">
         {card.image ? (
           <img
@@ -81,9 +90,20 @@ export function ListingCard({ card, now }: { card: Card; now: number }) {
       <div className="flex flex-1 flex-col gap-1 p-3">
         <div className="flex items-center gap-2">
           <FreshnessDot lastScrapedAt={card.lastScrapedAt} now={now} />
-          <span className="truncate text-sm font-bold" title={card.title}>
-            {card.title}
-          </span>
+          {onOpen ? (
+            <button
+              type="button"
+              onClick={onOpen}
+              className="truncate text-left text-sm font-bold hover:underline after:absolute after:inset-0"
+              title={card.title}
+            >
+              {card.title}
+            </button>
+          ) : (
+            <span className="truncate text-sm font-bold" title={card.title}>
+              {card.title}
+            </span>
+          )}
         </div>
         <p className="muted m-0 truncate text-xs">{place}</p>
         <div className="flex items-baseline gap-2">
@@ -108,7 +128,7 @@ export function ListingCard({ card, now }: { card: Card; now: number }) {
         </div>
         <div className="mt-auto flex items-center justify-between pt-2">
           <span className="muted truncate text-[11px]">{card.siteHost}</span>
-          <div className="flex gap-1">
+          <div className="relative z-10 flex gap-1">
             <button
               type="button"
               className="btn btn-ghost btn-sm"
