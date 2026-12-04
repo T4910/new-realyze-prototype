@@ -1,3 +1,4 @@
+import { internal } from '../_generated/api'
 import type { MutationCtx } from '../_generated/server'
 import { WELCOME_CREDITS } from '../shared/pricing'
 
@@ -42,4 +43,24 @@ export async function ensureUserRecord(
     description: 'Welcome credits',
   })
   return userId
+}
+
+/**
+ * Called when the Better Auth user is deleted (login and sessions are gone).
+ * Detaches the app user from the auth id and schedules a batched purge.
+ */
+export async function markUserDeleted(ctx: MutationCtx, authId: string) {
+  const user = await ctx.db
+    .query('users')
+    .withIndex('by_authId', (q) => q.eq('authId', authId))
+    .unique()
+  if (!user) return
+  await ctx.db.patch(user._id, {
+    authId: `deleted:${user._id}`,
+    email: `deleted+${user._id}@realyze.invalid`,
+    name: undefined,
+    image: undefined,
+    deletedAt: Date.now(),
+  })
+  await ctx.scheduler.runAfter(0, internal.users.purgeUserData, { userId: user._id })
 }

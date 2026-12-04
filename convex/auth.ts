@@ -5,7 +5,8 @@ import { betterAuth } from 'better-auth/minimal'
 import { components, internal } from './_generated/api'
 import type { DataModel } from './_generated/dataModel'
 import authConfig from './auth.config'
-import { ensureUserRecord } from './lib/users'
+import { isDevPasswordLoginAllowed } from './lib/devLogin'
+import { ensureUserRecord, markUserDeleted } from './lib/users'
 
 const authFunctions: AuthFunctions = internal.auth
 
@@ -36,6 +37,9 @@ export const authComponent = createClient<DataModel>(components.betterAuth, {
           })
         }
       },
+      onDelete: async (ctx, doc) => {
+        await markUserDeleted(ctx, doc._id)
+      },
     },
   },
 })
@@ -48,13 +52,14 @@ export const createAuth = (ctx: GenericCtx<DataModel>) => {
   return betterAuth({
     baseURL: process.env.SITE_URL,
     database: authComponent.adapter(ctx),
-    // Google is the only sign-in method in production. Email + password is a
-    // dev/test-only escape hatch, enabled with DEV_PASSWORD_LOGIN=true on a
-    // non-production deployment so the app can be exercised without OAuth.
+    // Google is the only sign-in method in production; see isDevPasswordLoginAllowed.
     emailAndPassword: {
-      enabled: process.env.DEV_PASSWORD_LOGIN === 'true',
+      enabled: isDevPasswordLoginAllowed(process.env),
       requireEmailVerification: false,
     },
+    // Account deletion goes through Better Auth so the login itself is removed;
+    // the `user.onDelete` trigger then purges app data in batches.
+    user: { deleteUser: { enabled: true } },
     socialProviders:
       googleClientId && googleClientSecret
         ? { google: { clientId: googleClientId, clientSecret: googleClientSecret } }

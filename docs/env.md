@@ -9,30 +9,30 @@ Nothing fails at import time when a key is missing. The feature that needs it th
 
 ## `.env.local`
 
-| Name | Needed for | Notes |
-| --- | --- | --- |
-| `CONVEX_DEPLOYMENT`, `VITE_CONVEX_URL` | everything | Written by `npx convex dev`. |
-| `VITE_CONVEX_SITE_URL` | auth | The `.convex.site` URL, or `http://127.0.0.1:3211` for a local deployment. |
-| `VITE_SITE_URL` | auth | `http://localhost:3000` in development. |
-| `ANTHROPIC_API_KEY` | chat | The chat route's model key. |
-| `VITE_DEV_PASSWORD_LOGIN` | testing | `true` shows the dev email + password form. Never in production. |
+| Name                                   | Needed for | Notes                                                                      |
+| -------------------------------------- | ---------- | -------------------------------------------------------------------------- |
+| `CONVEX_DEPLOYMENT`, `VITE_CONVEX_URL` | everything | Written by `npx convex dev`.                                               |
+| `VITE_CONVEX_SITE_URL`                 | auth       | The `.convex.site` URL, or `http://127.0.0.1:3211` for a local deployment. |
+| `VITE_SITE_URL`                        | auth       | `http://localhost:3000` in development.                                    |
+| `ANTHROPIC_API_KEY`                    | chat       | The chat route's model key.                                                |
+| `VITE_DEV_PASSWORD_LOGIN`              | testing    | `true` shows the dev email + password form. Never in production.           |
 
 ## Convex deployment
 
-| Name | Slice | Needed for | Notes |
-| --- | --- | --- | --- |
-| `BETTER_AUTH_SECRET` | 1 | auth | `openssl rand -base64 32` |
-| `SITE_URL` | 1 | auth | The app's public URL, e.g. `http://localhost:3000`. |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | 1 | Google sign-in | Google Cloud console → OAuth client. Redirect URI: `<SITE_URL>/api/auth/callback/google`. |
-| `ADMIN_EMAILS` | 1 | admin role | Comma-separated, case-insensitive. Applied when a user first signs in. |
-| `DEV_PASSWORD_LOGIN` | 1 | testing | `true` enables email + password sign-in. Never on production. |
-| `ANTHROPIC_API_KEY` | 3 | extraction | Our key. Extraction never uses a user's key. |
-| `FIRECRAWL_API_KEY` | 2 | scraping | Primary provider. |
-| `BRIGHTDATA_API_TOKEN`, `BRIGHTDATA_ZONE` | 2 | scraping | Web Unlocker fallback. |
-| `SCRAPINGBEE_API_KEY` | 2 | scraping | Fallback where Bright Data refuses a site. |
-| `RESEND_API_KEY`, `EMAIL_FROM` | 8 | email | `EMAIL_FROM` like `Realyze <alerts@yourdomain>`. `RESEND_TEST_MODE=false` to send to real addresses. |
-| `PAYSTACK_SECRET_KEY` | 9 | payments | Also used to verify webhook signatures. Webhook URL: `<convex.site>/paystack/webhook`. |
-| `RAW_PAGE_BUDGET_BYTES` | 11 | storage | Defaults to 5 GB. |
-| `CREDENTIALS_MASTER_KEY` | 13 | user keys | 32 random bytes, base64. `openssl rand -base64 32` |
-| `OPENROUTER_ENABLED` | 13 | user keys | `true` shows "Connect with OpenRouter". |
-| `OPENAI_CHATGPT_CLIENT_ID` | 13 | user keys | Set once OpenAI approves the app for Sign in with ChatGPT. |
+| Name                                       | Slice | Needed for     | Notes                                                                                                |
+| ------------------------------------------ | ----- | -------------- | ---------------------------------------------------------------------------------------------------- |
+| `BETTER_AUTH_SECRET`                       | 1     | auth           | `openssl rand -base64 32`                                                                            |
+| `SITE_URL`                                 | 1     | auth           | The app's public URL, e.g. `http://localhost:3000`.                                                  |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | 1     | Google sign-in | Google Cloud console → OAuth client. Redirect URI: `<SITE_URL>/api/auth/callback/google`.            |
+| `ADMIN_EMAILS`                             | 1     | admin role     | Comma-separated, case-insensitive. Applied when a user first signs in.                               |
+| `DEV_PASSWORD_LOGIN`                       | 1     | testing        | `true` enables email + password sign-in. Never on production.                                        |
+| `ANTHROPIC_API_KEY`                        | 3     | extraction     | Our key. Extraction never uses a user's key.                                                         |
+| `FIRECRAWL_API_KEY`                        | 2     | scraping       | Primary provider.                                                                                    |
+| `BRIGHTDATA_API_TOKEN`, `BRIGHTDATA_ZONE`  | 2     | scraping       | Web Unlocker fallback.                                                                               |
+| `SCRAPINGBEE_API_KEY`                      | 2     | scraping       | Fallback where Bright Data refuses a site.                                                           |
+| `RESEND_API_KEY`, `EMAIL_FROM`             | 8     | email          | `EMAIL_FROM` like `Realyze <alerts@yourdomain>`. `RESEND_TEST_MODE=false` to send to real addresses. |
+| `PAYSTACK_SECRET_KEY`                      | 9     | payments       | Also used to verify webhook signatures. Webhook URL: `<convex.site>/paystack/webhook`.               |
+| `RAW_PAGE_BUDGET_BYTES`                    | 11    | storage        | Defaults to 5 GB.                                                                                    |
+| `CREDENTIALS_MASTER_KEY`                   | 13    | user keys      | 32 random bytes, base64. `openssl rand -base64 32`                                                   |
+| `OPENROUTER_ENABLED`                       | 13    | user keys      | `true` shows "Connect with OpenRouter".                                                              |
+| `OPENAI_CHATGPT_CLIENT_ID`                 | 13    | user keys      | Set once OpenAI approves the app for Sign in with ChatGPT.                                           |

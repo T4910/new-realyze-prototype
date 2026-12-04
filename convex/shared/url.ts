@@ -18,9 +18,9 @@ export function normalizeListingUrl(input: string): string {
   if (url.pathname.length > 1 && url.pathname.endsWith('/')) {
     url.pathname = url.pathname.replace(/\/+$/, '')
   }
-  const out = url.toString()
   // The root path always serialises as "/"; drop it so "a.com" and "a.com/" match.
-  return url.pathname === '/' ? out.replace('/' + url.search, url.search) : out
+  if (url.pathname === '/') return `${url.origin}${url.search}`
+  return url.toString()
 }
 
 export function hostOf(input: string): string {

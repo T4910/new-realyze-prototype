@@ -1,11 +1,10 @@
 import { useState } from 'react'
 import { createFileRoute, redirect } from '@tanstack/react-router'
 import { authClient } from '#/lib/auth-client'
+import { safeRedirectPath } from '#/lib/redirect'
 
 export const Route = createFileRoute('/sign-in')({
-  validateSearch: (s: Record<string, unknown>) => ({
-    redirect: typeof s.redirect === 'string' && s.redirect.startsWith('/') ? s.redirect : undefined,
-  }),
+  validateSearch: (s: Record<string, unknown>) => ({ redirect: safeRedirectPath(s.redirect) }),
   beforeLoad: ({ context, search }) => {
     if (context.isAuthenticated) throw redirect({ to: search.redirect ?? '/c/new' })
   },
@@ -17,7 +16,8 @@ const DEV_LOGIN = import.meta.env.VITE_DEV_PASSWORD_LOGIN === 'true'
 
 function SignIn() {
   const { redirect: to } = Route.useSearch()
-  const callbackURL = to ?? '/c/new'
+  // Validated again here so every sign-in path only ever gets a same-site path.
+  const callbackURL = safeRedirectPath(to) ?? '/c/new'
   const [error, setError] = useState<string | null>(null)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')

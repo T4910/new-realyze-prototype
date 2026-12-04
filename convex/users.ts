@@ -1,4 +1,6 @@
 import { v } from 'convex/values'
+import { internal } from './_generated/api'
+import type { Id, TableNames } from './_generated/dataModel'
 import { internalMutation, mutation, query } from './_generated/server'
 import { getViewer, requireUser } from './lib/auth'
 import { ensureUserRecord } from './lib/users'
@@ -73,41 +75,78 @@ export const updateKeyFailurePolicy = mutation({
   },
 })
 
-/** Deletes the user's app data. The Better Auth account is removed by the client afterwards. */
-export const deleteMyData = mutation({
-  args: {},
-  handler: async (ctx) => {
-    const user = await requireUser(ctx)
-    const tables = ['favorites', 'notifications', 'providerCredentials', 'refreshUsage'] as const
-    for (const table of tables) {
-      const rows = await ctx.db
-        .query(table)
-        .filter((q) => q.eq(q.field('userId'), user._id))
-        .collect()
+const PURGE_BATCH = 100
+
+/**
+ * Deletes a deleted user's app data in bounded batches, rescheduling itself
+ * until nothing is left. Ledger rows and payments are kept for accounting.
+ */
+export const purgeUserData = internalMutation({
+  args: { userId: v.id('users') },
+  handler: async (ctx, { userId }) => {
+    let deleted = 0
+    const take = () => PURGE_BATCH - deleted
+    const drop = async (rows: { _id: Id<TableNames> }[]) => {
       for (const r of rows) await ctx.db.delete(r._id)
+      deleted += rows.length
     }
-    const convos = await ctx.db
-      .query('conversations')
-      .withIndex('by_user_updated', (q) => q.eq('userId', user._id))
-      .collect()
-    for (const c of convos) {
+
+    await drop(
+      await ctx.db
+        .query('favorites')
+        .withIndex('by_user', (q) => q.eq('userId', userId))
+        .take(take()),
+    )
+    if (take() > 0)
+      await drop(
+        await ctx.db
+          .query('notifications')
+          .withIndex('by_user', (q) => q.eq('userId', userId))
+          .take(take()),
+      )
+    if (take() > 0)
+      await drop(
+        await ctx.db
+          .query('providerCredentials')
+          .withIndex('by_user_provider', (q) => q.eq('userId', userId))
+          .take(take()),
+      )
+    if (take() > 0)
+      await drop(
+        await ctx.db
+          .query('refreshUsage')
+          .withIndex('by_user_day', (q) => q.eq('userId', userId))
+          .take(take()),
+      )
+    if (take() > 0)
+      await drop(
+        await ctx.db
+          .query('duplicateVotes')
+          .withIndex('by_user', (q) => q.eq('userId', userId))
+          .take(take()),
+      )
+    while (take() > 0) {
+      const convo = await ctx.db
+        .query('conversations')
+        .withIndex('by_user_updated', (q) => q.eq('userId', userId))
+        .first()
+      if (!convo) break
       const msgs = await ctx.db
         .query('messages')
-        .withIndex('by_conversation', (q) => q.eq('conversationId', c._id))
-        .collect()
-      for (const m of msgs) await ctx.db.delete(m._id)
-      await ctx.db.delete(c._id)
+        .withIndex('by_conversation', (q) => q.eq('conversationId', convo._id))
+        .take(take())
+      await drop(msgs)
+      if (msgs.length === 0 || take() > 0) {
+        const left = await ctx.db
+          .query('messages')
+          .withIndex('by_conversation', (q) => q.eq('conversationId', convo._id))
+          .first()
+        if (!left) await drop([convo])
+      }
     }
-    const votes = await ctx.db
-      .query('duplicateVotes')
-      .filter((q) => q.eq(q.field('userId'), user._id))
-      .collect()
-    for (const vote of votes) await ctx.db.delete(vote._id)
-    // The ledger and payments are kept for accounting, detached from a deleted user record.
-    await ctx.db.patch(user._id, {
-      email: `deleted+${user._id}@realyze.invalid`,
-      name: undefined,
-      image: undefined,
-    })
+
+    if (deleted >= PURGE_BATCH) {
+      await ctx.scheduler.runAfter(0, internal.users.purgeUserData, { userId })
+    }
   },
 })

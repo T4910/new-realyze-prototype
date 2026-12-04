@@ -1,16 +1,36 @@
 import { useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
-import { useConvexMutation, convexQuery } from '@convex-dev/react-query'
+import { convexQuery } from '@convex-dev/react-query'
 import { api } from '../../../convex/_generated/api'
 import { authClient } from '#/lib/auth-client'
 import { dateTime } from '#/lib/format'
 
 export function AccountTab() {
   const { data: viewer } = useQuery(convexQuery(api.users.viewer, {}))
-  const deleteMyData = useConvexMutation(api.users.deleteMyData)
   const navigate = useNavigate()
   const [confirming, setConfirming] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  // Deleting the Better Auth user removes the login and sessions; the server's
+  // onDelete trigger then purges app data. Nothing is touched if this fails.
+  async function deleteAccount() {
+    setDeleting(true)
+    setError(null)
+    const res = await authClient.deleteUser()
+    if (res.error) {
+      setDeleting(false)
+      setError(
+        res.error.code === 'SESSION_EXPIRED'
+          ? 'For your security, sign out and sign in again, then delete your account.'
+          : (res.error.message ?? 'Could not delete your account.'),
+      )
+      return
+    }
+    await authClient.signOut().catch(() => undefined)
+    await navigate({ to: '/' })
+  }
   if (!viewer) return null
 
   return (
@@ -49,14 +69,10 @@ export function AccountTab() {
               type="button"
               className="btn"
               style={{ borderColor: 'var(--stale)', color: 'var(--stale)' }}
-              onClick={async () => {
-                await deleteMyData({})
-                await authClient.deleteUser().catch(() => undefined)
-                await authClient.signOut()
-                await navigate({ to: '/' })
-              }}
+              disabled={deleting}
+              onClick={deleteAccount}
             >
-              Yes, delete everything
+              {deleting ? 'Deleting…' : 'Yes, delete everything'}
             </button>
             <button type="button" className="btn" onClick={() => setConfirming(false)}>
               Cancel
@@ -66,6 +82,11 @@ export function AccountTab() {
           <button type="button" className="btn" onClick={() => setConfirming(true)}>
             Delete my account…
           </button>
+        )}
+        {error && (
+          <p className="mt-2 mb-0 text-sm text-[var(--stale)]" role="alert">
+            {error}
+          </p>
         )}
       </div>
     </div>

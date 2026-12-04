@@ -15,6 +15,7 @@
   --accent: #328f97;
   --accent-strong: #1f6f77;
   --accent-soft: rgba(79, 184, 178, 0.16);
+  --on-accent: #ffffff;
   --bg: #eef5f0;
   --panel: #ffffff;
   --panel-muted: #f5faf7;
@@ -33,6 +34,7 @@
   --accent: #60d7cf;
   --accent-strong: #8de5db;
   --accent-soft: rgba(96, 215, 207, 0.14);
+  --on-accent: #0b1518;
   --bg: #0b1518;
   --panel: #111f23;
   --panel-muted: #0e1a1e;
@@ -52,6 +54,7 @@
     --accent: #60d7cf;
     --accent-strong: #8de5db;
     --accent-soft: rgba(96, 215, 207, 0.14);
+    --on-accent: #0b1518;
     --bg: #0b1518;
     --panel: #111f23;
     --panel-muted: #0e1a1e;
@@ -124,10 +127,7 @@ a {
 .btn-primary {
   background: var(--accent-strong);
   border-color: var(--accent-strong);
-  color: #fff;
-}
-:root[data-theme='dark'] .btn-primary {
-  color: #0b1518;
+  color: var(--on-accent);
 }
 .btn-ghost {
   background: transparent;

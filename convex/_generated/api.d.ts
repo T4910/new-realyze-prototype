@@ -12,7 +12,7 @@ import type * as auth from "../auth.js";
 import type * as conversations from "../conversations.js";
 import type * as http from "../http.js";
 import type * as lib_auth from "../lib/auth.js";
-import type * as lib_credits from "../lib/credits.js";
+import type * as lib_devLogin from "../lib/devLogin.js";
 import type * as lib_time from "../lib/time.js";
 import type * as lib_users from "../lib/users.js";
 import type * as shared_duplicates from "../shared/duplicates.js";
@@ -36,7 +36,7 @@ declare const fullApi: ApiFromModules<{
   conversations: typeof conversations;
   http: typeof http;
   "lib/auth": typeof lib_auth;
-  "lib/credits": typeof lib_credits;
+  "lib/devLogin": typeof lib_devLogin;
   "lib/time": typeof lib_time;
   "lib/users": typeof lib_users;
   "shared/duplicates": typeof shared_duplicates;

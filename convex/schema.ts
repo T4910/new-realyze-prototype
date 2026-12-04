@@ -41,6 +41,8 @@ export default defineSchema({
     ),
     onKeyFailure: v.optional(v.union(v.literal('fallback_to_credits'), v.literal('stop'))),
     preferredChatProvider: v.optional(vCredentialProvider),
+    /** Set when the account was deleted; the row is kept, anonymised, for the ledger. */
+    deletedAt: v.optional(v.number()),
   })
     .index('by_authId', ['authId'])
     .index('by_email', ['email']),
@@ -245,7 +247,8 @@ export default defineSchema({
     eligible: v.boolean(),
   })
     .index('by_pair_user', ['pairId', 'userId'])
-    .index('by_pair', ['pairId']),
+    .index('by_pair', ['pairId'])
+    .index('by_user', ['userId']),
 
   listingGroups: defineTable({ size: v.number() }),
 

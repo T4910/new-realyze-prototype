@@ -59,3 +59,41 @@ describe('viewer', () => {
     expect(viewer?.notificationSettings.cadence).toBe('daily')
   })
 })
+
+describe('account deletion', () => {
+  it('detaches the user from the login and purges app data, keeping the ledger', async () => {
+    const t = newTest()
+    const userId = await t.mutation(internal.users.ensureUser, {
+      authId: 'gone',
+      email: 'gone@example.com',
+    })
+    await t.run(async (ctx) => {
+      const convo = await ctx.db.insert('conversations', { userId, title: 'x', updatedAt: 1 })
+      for (let i = 0; i < 150; i++) {
+        await ctx.db.insert('messages', {
+          conversationId: convo,
+          role: 'user',
+          uiMessage: {},
+          text: 'hi',
+          listingIds: [],
+        })
+      }
+      await ctx.db.insert('refreshUsage', { userId, day: '2026-12-04', count: 3 })
+      const { markUserDeleted } = await import('./lib/users')
+      await markUserDeleted(ctx, 'gone')
+    })
+    await t.finishAllScheduledFunctions(() => {})
+
+    const { api } = await import('./_generated/api')
+    expect(await t.withIdentity({ subject: 'gone' }).query(api.users.viewer, {})).toBeNull()
+    await t.run(async (ctx) => {
+      expect(await ctx.db.query('messages').collect()).toHaveLength(0)
+      expect(await ctx.db.query('conversations').collect()).toHaveLength(0)
+      expect(await ctx.db.query('refreshUsage').collect()).toHaveLength(0)
+      expect(await ctx.db.query('creditLedger').collect()).toHaveLength(1)
+      const user = await ctx.db.get(userId)
+      expect(user?.email).toBe(`deleted+${userId}@realyze.invalid`)
+      expect(user?.deletedAt).toBeTypeOf('number')
+    })
+  })
+})

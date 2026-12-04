@@ -14,3 +14,4 @@ todos.json
 
 # Reference copy of the old app (its own Git repo)
 /realyze/
+.verification/
