@@ -114,7 +114,14 @@ describe('saveSearchPage', () => {
       url: 'https://propertypro.ng/search',
       params: {},
       cards: [
-        cardData({ price: { amount: 40_000_000, currency: 'NGN', period: 'total', raw: '₦40m' } }),
+        cardData({
+          price: { amount: 40_000_000, currency: 'NGN', period: 'total', raw: '₦40m' },
+          // Cards are terser than the details page; none of these may overwrite it.
+          title: '3 Bed Flat',
+          bedrooms: 2,
+          propertyType: 'other',
+          location: { country: null, region: null, city: 'Lagos', area: 'Lekki', raw: 'Lekki' },
+        }),
       ],
     })
     await t.run(async (ctx) => {
@@ -123,6 +130,12 @@ describe('saveSearchPage', () => {
       expect(listing?.description).toBe('Serviced flat with 24h power.')
       expect(listing?.bathrooms).toBe(4)
       expect(listing?.images).toHaveLength(2)
+      expect(listing).toMatchObject({
+        title: '3 Bedroom Flat',
+        bedrooms: 3,
+        propertyType: 'apartment',
+        areaKey: 'lekki phase 1',
+      })
     })
     expect(await counts(t)).toEqual({ listings: 1, snapshots: 2 })
   })
@@ -161,6 +174,42 @@ describe('raw pages', () => {
         .withIndex('by_name', (q) => q.eq('name', RAW_PAGE_BYTES))
         .unique()
       expect(counter?.value).toBe(40)
+    })
+  })
+})
+
+describe('search page raw pages', () => {
+  it('replaces the raw page of a search page and keeps the counter in step', async () => {
+    const t = newTest()
+    const page = (text: string) =>
+      t.run(async (ctx) => {
+        const blob = new Blob([text])
+        return { storageId: await ctx.storage.store(blob), size: blob.size }
+      })
+    const args = {
+      key: 'k',
+      siteHost: 'propertypro.ng',
+      url: 'https://propertypro.ng/search',
+      params: {},
+      cards: [cardData()],
+    }
+    const first = await page('x'.repeat(70))
+    const res = await t.mutation(internal.listings.store.saveSearchPage, { ...args, raw: first })
+    const second = await page('y'.repeat(30))
+    await t.mutation(internal.listings.store.saveSearchPage, { ...args, raw: second })
+    await t.run(async (ctx) => {
+      const rows = await ctx.db
+        .query('rawPages')
+        .withIndex('by_searchPage', (q) => q.eq('searchPageId', res.searchPageId))
+        .collect()
+      expect(rows).toHaveLength(1)
+      expect(rows[0].storageId).toBe(second.storageId)
+      expect(await ctx.storage.get(first.storageId)).toBeNull()
+      const counter = await ctx.db
+        .query('counters')
+        .withIndex('by_name', (q) => q.eq('name', RAW_PAGE_BYTES))
+        .unique()
+      expect(counter?.value).toBe(30)
     })
   })
 })

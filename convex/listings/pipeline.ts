@@ -6,9 +6,13 @@ import type { ActionCtx } from '../_generated/server'
 import { searchParamsKey } from '../shared/searchParams'
 import { hostOf } from '../shared/url'
 import { ScrapeError, fetchPage } from '../scraping/fetchPage'
-import type { FetchPageOptions } from '../scraping/fetchPage'
 import { vScrapeProvider, vSearchParams } from '../validators'
-import { ExtractionNotConfigured, extractListing, extractSearchPage } from './extract'
+import {
+  ExtractionNotConfigured,
+  assertExtractionConfigured,
+  extractListing,
+  extractSearchPage,
+} from './extract'
 
 const vUserKey = v.optional(
   v.object({ provider: vScrapeProvider, apiKey: v.string(), zone: v.optional(v.string()) }),
@@ -31,6 +35,9 @@ function asPipelineError(error: unknown): PipelineError {
   if (error instanceof ExtractionNotConfigured) {
     return { kind: 'extraction_not_configured', message: error.message, configuration: true }
   }
+  if (error instanceof StoreFailed) {
+    return { kind: 'store_failed', message: error.message, configuration: false }
+  }
   return {
     kind: 'extraction_failed',
     message: (error as Error)?.message ?? String(error),
@@ -44,6 +51,32 @@ async function storeRaw(ctx: ActionCtx, markdown: string) {
   return { storageId, size: blob.size }
 }
 
+/** Saving failed after a successful extraction. */
+class StoreFailed extends Error {
+  constructor(cause: unknown) {
+    super(`Saving the extracted page failed: ${(cause as Error)?.message ?? cause}`)
+    this.name = 'StoreFailed'
+  }
+}
+
+/**
+ * Stores the raw page, then saves. If saving fails, the stored file is deleted
+ * so no blob is left without a `rawPages` row to track it.
+ */
+async function saveWithRaw<T>(
+  ctx: ActionCtx,
+  markdown: string,
+  save: (raw: { storageId: Id<'_storage'>; size: number }) => Promise<T>,
+): Promise<T> {
+  const raw = await storeRaw(ctx, markdown)
+  try {
+    return await save(raw)
+  } catch (error) {
+    await ctx.storage.delete(raw.storageId)
+    throw new StoreFailed(error)
+  }
+}
+
 /**
  * Scrapes one listing details page, extracts it and saves it.
  * A page that is gone (404/410) marks a known listing as removed.
@@ -51,10 +84,15 @@ async function storeRaw(ctx: ActionCtx, markdown: string) {
 export const scrapeListing = internalAction({
   args: { url: v.string(), userKey: vUserKey },
   handler: async (ctx, { url, userKey }): Promise<ScrapeListingResult> => {
-    const opts: FetchPageOptions = { userKey }
+    try {
+      // Before scraping, so a missing key doesn't spend a provider call.
+      assertExtractionConfigured()
+    } catch (error) {
+      return { ok: false, error: asPipelineError(error) }
+    }
     let page
     try {
-      page = await fetchPage(ctx, url, opts)
+      page = await fetchPage(ctx, url, { userKey })
     } catch (error) {
       if (error instanceof ScrapeError && error.kind === 'not_found') {
         await ctx.runMutation(internal.listings.store.markRemoved, { url })
@@ -63,9 +101,10 @@ export const scrapeListing = internalAction({
     }
     try {
       const data = await extractListing(page.finalUrl, page.markdown)
-      const raw = await storeRaw(ctx, page.markdown)
       const saved: { listingId: Id<'listings'>; created: boolean; changed: boolean } =
-        await ctx.runMutation(internal.listings.store.saveDetail, { url, data, raw })
+        await saveWithRaw(ctx, page.markdown, (raw) =>
+          ctx.runMutation(internal.listings.store.saveDetail, { url, data, raw }),
+        )
       return { ok: true, ...saved }
     } catch (error) {
       return { ok: false, error: asPipelineError(error) }
@@ -78,18 +117,20 @@ export const scrapeSearchPage = internalAction({
   args: { url: v.string(), params: vSearchParams, userKey: vUserKey },
   handler: async (ctx, { url, params, userKey }): Promise<ScrapeSearchPageResult> => {
     try {
+      assertExtractionConfigured()
       const page = await fetchPage(ctx, url, { userKey })
       const { listings } = await extractSearchPage(page.finalUrl, page.markdown)
-      const raw = await storeRaw(ctx, page.markdown)
       const saved: { searchPageId: Id<'searchPages'>; listingIds: Id<'listings'>[] } =
-        await ctx.runMutation(internal.listings.store.saveSearchPage, {
-          key: searchParamsKey(params),
-          siteHost: hostOf(url),
-          url,
-          params,
-          cards: listings,
-          raw,
-        })
+        await saveWithRaw(ctx, page.markdown, (raw) =>
+          ctx.runMutation(internal.listings.store.saveSearchPage, {
+            key: searchParamsKey(params),
+            siteHost: hostOf(url),
+            url,
+            params,
+            cards: listings,
+            raw,
+          }),
+        )
       return { ok: true, ...saved }
     } catch (error) {
       return { ok: false, error: asPipelineError(error) }

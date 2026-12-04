@@ -75,7 +75,7 @@ Delivers:
 - Search-page extraction: a results page becomes a list of listing URLs plus partial fields (cards). A card never overwrites richer detail fields; it only updates price and status and fills blanks. Cards from other hosts are dropped.
 - `convex/listings/pipeline.ts`: internal actions `scrapeListing` and `scrapeSearchPage` that run fetch → extract → store. A `not_found` page marks a known listing removed.
 - The extraction model is `EXTRACTION_MODEL` (default `claude-haiku-5-5`).
-- Raw markdown is stored in Convex file storage, with a `rawPages` row (`storageId`, `size`, `listingId` or `searchPageId`, `createdAt`). One raw page is kept per owner, and a `rawPageBytes` counter tracks total size for the slice 12 budget.
+- Raw markdown is stored in Convex file storage, with a `rawPages` row (`storageId`, `size`, `listingId` or `searchPageId`, `lastAccessedAt`). One raw page is kept per owner, and a `rawPageBytes` counter tracks total size for the slice 11 storage budget.
 
 Acceptance:
 

@@ -20,10 +20,17 @@ export class ExtractionNotConfigured extends Error {
   }
 }
 
-function adapter() {
+/** Throws ExtractionNotConfigured when there is no key, so callers can check before scraping. */
+export function assertExtractionConfigured() {
   const apiKey = process.env.ANTHROPIC_API_KEY
   if (!apiKey) throw new ExtractionNotConfigured()
-  const model = (process.env.EXTRACTION_MODEL ?? DEFAULT_MODEL) as typeof DEFAULT_MODEL
+  return apiKey
+}
+
+function adapter() {
+  const apiKey = assertExtractionConfigured()
+  // An empty EXTRACTION_MODEL counts as unset.
+  const model = (process.env.EXTRACTION_MODEL || DEFAULT_MODEL) as typeof DEFAULT_MODEL
   return createAnthropicChat(model, apiKey)
 }
 

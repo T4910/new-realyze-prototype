@@ -183,8 +183,10 @@ export const saveDetail = internalMutation({
     raw: v.optional(v.object({ storageId: v.id('_storage'), size: v.number() })),
   },
   handler: async (ctx, { url, data, raw }) => {
-    const result = await upsertListingFromDetail(ctx, url, data)
-    if (raw) await replaceRawPage(ctx, { listingId: result.listingId }, raw.storageId, raw.size)
+    const now = Date.now()
+    const result = await upsertListingFromDetail(ctx, url, data, now)
+    if (raw)
+      await replaceRawPage(ctx, { listingId: result.listingId }, raw.storageId, raw.size, now)
     return result
   },
 })
