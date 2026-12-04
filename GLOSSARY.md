@@ -40,6 +40,14 @@ _Avoid_: Reload, re-check
 **Re-check**:
 A scheduled re-scrape of a **Favorite**, run on its check frequency.
 
+**Scrape job**:
+The one in-flight scrape of a **Listing** URL or **Search page**. Every request for that URL shares it, and a failed job is retried with growing delays.
+_Avoid_: Task, crawl
+
+**Back-off**:
+A pause on a **Site** after repeated scrape failures, during which nothing is scraped from it.
+_Avoid_: Cooldown (that is the per-**Listing** wait between **Refreshes**)
+
 ## Duplicates
 
 **Possible duplicate**:

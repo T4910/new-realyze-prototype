@@ -9,6 +9,7 @@ import type { ScrapeProvider } from '../validators'
  * - `rate_limited`: slow down (provider or target 429)
  * - `timeout`: the request took too long
  * - `provider_error`: anything else on the provider's side
+ * - `site_backoff`: the site is paused after repeated failures (raised by fetchPage, never sent)
  * `configuration: true` marks our own setup problems (missing or rejected key,
  * no credits); those never count against the site.
  */
@@ -19,6 +20,7 @@ export type ScrapeErrorKind =
   | 'rate_limited'
   | 'timeout'
   | 'provider_error'
+  | 'site_backoff'
 
 export class ScrapeError extends Error {
   readonly kind: ScrapeErrorKind

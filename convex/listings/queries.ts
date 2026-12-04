@@ -2,6 +2,8 @@ import { v } from 'convex/values'
 import type { Doc } from '../_generated/dataModel'
 import { mutation, query } from '../_generated/server'
 import type { QueryCtx } from '../_generated/server'
+import { resolveTtls } from '../shared/freshness'
+import type { FreshnessConfig } from '../shared/freshness'
 import { cooldownEndsAt } from './refresh'
 
 /** Most cards one call returns; the properties panel pages through more. */
@@ -12,6 +14,29 @@ async function firstSnapshot(ctx: QueryCtx, listingId: Doc<'listings'>['_id']) {
     .query('listingSnapshots')
     .withIndex('by_listing', (q) => q.eq('listingId', listingId))
     .first()
+}
+
+/**
+ * A site's freshness windows, from `siteConfigs` with the ADR defaults filled
+ * in. Cached per query, since a page of cards repeats the same few sites.
+ */
+function siteTtls(ctx: QueryCtx) {
+  const cache = new Map<string, Promise<FreshnessConfig>>()
+  return (host: string) => {
+    let ttls = cache.get(host)
+    if (!ttls) {
+      ttls = ctx.db
+        .query('siteConfigs')
+        .withIndex('by_host', (q) => q.eq('host', host))
+        .unique()
+        .then((site) => {
+          const { listingTtlMs, hardLimitMs } = resolveTtls(site)
+          return { listingTtlMs, hardLimitMs }
+        })
+      cache.set(host, ttls)
+    }
+    return ttls
+  }
 }
 
 async function sourceCount(ctx: QueryCtx, l: Doc<'listings'>) {
@@ -41,10 +66,16 @@ export type ListingCard = {
   listingType: Doc<'listings'>['listingType']
   status: Doc<'listings'>['status']
   lastScrapedAt: number
+  /** The site's freshness windows, for the freshness dot. */
+  ttls: FreshnessConfig
   sources: number
 }
 
-async function toCard(ctx: QueryCtx, l: Doc<'listings'>): Promise<ListingCard> {
+async function toCard(
+  ctx: QueryCtx,
+  l: Doc<'listings'>,
+  ttlsOf: ReturnType<typeof siteTtls>,
+): Promise<ListingCard> {
   const first = await firstSnapshot(ctx, l._id)
   const priceChanged =
     !!first &&
@@ -69,6 +100,7 @@ async function toCard(ctx: QueryCtx, l: Doc<'listings'>): Promise<ListingCard> {
     listingType: l.listingType,
     status: l.status,
     lastScrapedAt: l.lastScrapedAt,
+    ttls: await ttlsOf(l.siteHost),
     sources: await sourceCount(ctx, l),
   }
 }
@@ -82,9 +114,10 @@ export const cards = query({
   args: { ids: v.array(v.id('listings')) },
   handler: async (ctx, { ids }) => {
     const out: ListingCard[] = []
+    const ttlsOf = siteTtls(ctx)
     for (const id of ids.slice(0, MAX_CARDS)) {
       const l = await ctx.db.get(id)
-      if (l) out.push(await toCard(ctx, l))
+      if (l) out.push(await toCard(ctx, l, ttlsOf))
     }
     return out
   },
@@ -130,15 +163,25 @@ export const page = query({
           .withIndex('by_group', (q) => q.eq('groupId', l.groupId))
           .take(MAX_SOURCES)
       : [l]
-    const sources = members.map((m) => ({
-      _id: m._id,
-      siteHost: m.siteHost,
-      url: m.url,
-      price: m.price,
-      status: m.status,
-      lastScrapedAt: m.lastScrapedAt,
-    }))
-    return { listing, history, sources, cooldownEndsAt: cooldownEndsAt(l) }
+    const ttlsOf = siteTtls(ctx)
+    const sources = await Promise.all(
+      members.map(async (m) => ({
+        _id: m._id,
+        siteHost: m.siteHost,
+        url: m.url,
+        price: m.price,
+        status: m.status,
+        lastScrapedAt: m.lastScrapedAt,
+        ttls: await ttlsOf(m.siteHost),
+      })),
+    )
+    return {
+      listing,
+      ttls: await ttlsOf(l.siteHost),
+      history,
+      sources,
+      cooldownEndsAt: cooldownEndsAt(l),
+    }
   },
 })
 

@@ -1,6 +1,7 @@
 import { v } from 'convex/values'
 import { internalMutation, internalQuery } from './_generated/server'
 import type { MutationCtx } from './_generated/server'
+import { siteBackoffMs } from './scraping/backoff'
 import { BLOCKS_BEFORE_FALLBACK, SITE_SEEDS } from './scraping/sites'
 import { vScrapeProvider } from './validators'
 
@@ -48,8 +49,9 @@ export type ScrapeOutcome = 'success' | 'blocked' | 'failure'
  * Records one scrape result for a site.
  * - Two `blocked` results in a row on the primary provider switch the site to
  *   its fallback provider (sticky until an admin resets it).
- * - Any success resets both counters.
- * - Other failures count towards back-off (used by scrape jobs).
+ * - Any success resets both counters and ends any back-off.
+ * - Other failures count towards back-off: from the fifth in a row the site is
+ *   skipped until `backoffUntil`, for longer with each further failure.
  * Returns whether this result switched the site to its fallback.
  */
 export async function recordSiteOutcome(
@@ -68,6 +70,7 @@ export async function recordSiteOutcome(
     await ctx.db.patch(site._id, {
       consecutiveBlocks: 0,
       consecutiveFailures: 0,
+      backoffUntil: undefined,
       lastScrapedAt: Date.now(),
     })
     return { switchedToFallback: false }
@@ -90,8 +93,11 @@ export async function recordSiteOutcome(
     return { switchedToFallback: switchNow }
   }
 
+  const failures = site.consecutiveFailures + 1
+  const backoff = siteBackoffMs(failures)
   await ctx.db.patch(site._id, {
-    consecutiveFailures: site.consecutiveFailures + 1,
+    consecutiveFailures: failures,
+    ...(backoff ? { backoffUntil: Date.now() + backoff } : {}),
     ...(outcome === 'failure' ? { consecutiveBlocks: 0 } : {}),
   })
   return { switchedToFallback: false }

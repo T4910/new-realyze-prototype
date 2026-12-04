@@ -6,6 +6,7 @@ import type { QueryCtx } from './_generated/server'
 import type { ScrapeSearchPageResult } from './listings/pipeline'
 import { getViewer, requireUser } from './lib/auth'
 import { requireServerSecret } from './lib/serverSecret'
+import { scrapeSearchPageJob } from './scraping/jobs'
 import { countryCode } from './shared/countries'
 import { resolveTtls } from './shared/freshness'
 import type { ListingStatus } from './shared/listing'
@@ -228,7 +229,8 @@ export type LiveSearchResult =
 /**
  * A live search on one site, for the agent's `scrapeSearchPage` tool. Returns
  * the cached page while it is fresh. Only the chat server can call it (it
- * spends our scraping quota); slice 6 moves the scrape onto the job queue.
+ * spends our scraping quota). The scrape runs as a job, so concurrent chats
+ * asking for the same search share one scrape.
  */
 export const liveSearch = action({
   args: { secret: v.string(), site: v.string(), params: vSearchParams },
@@ -262,12 +264,12 @@ export const liveSearch = action({
         reason: `Live search is not set up for ${config.name} yet`,
       }
     }
-    const result: ScrapeSearchPageResult = await ctx.runAction(
-      internal.listings.pipeline.scrapeSearchPage,
-      {
-        url: buildSearchUrl(config.searchUrlTemplate, { ...p, site: config.host }),
-        params: { ...p, site: config.host },
-      },
+    const siteParams = { ...p, site: config.host }
+    const result: ScrapeSearchPageResult = await scrapeSearchPageJob(
+      ctx,
+      buildSearchUrl(config.searchUrlTemplate, siteParams),
+      siteParams,
+      { requestedBy: userId },
     )
     if (!result.ok) {
       return {

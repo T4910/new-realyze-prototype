@@ -61,7 +61,7 @@ export function ListingDetails({
   returnTo: string
 }) {
   const now = useNow()
-  const { listing: l, history, sources, cooldownEndsAt } = data
+  const { listing: l, ttls, history, sources, cooldownEndsAt } = data
   const first = history[0]?.price
   const priceChange =
     first && first.amount != null && l.price.amount != null && first.currency === l.price.currency
@@ -102,7 +102,7 @@ export function ListingDetails({
           )}
         </div>
         <span className="muted inline-flex items-center gap-2 text-xs">
-          <FreshnessDot lastScrapedAt={l.lastScrapedAt} now={now} />
+          <FreshnessDot lastScrapedAt={l.lastScrapedAt} now={now} ttls={ttls} />
           Updated {formatAgo(l.lastScrapedAt, now)}
         </span>
         <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -179,7 +179,7 @@ export function ListingDetails({
           {sources.map((s) => (
             <li key={s._id} className="flex items-center justify-between gap-3 text-sm">
               <span className="flex min-w-0 items-center gap-2">
-                <FreshnessDot lastScrapedAt={s.lastScrapedAt} now={now} />
+                <FreshnessDot lastScrapedAt={s.lastScrapedAt} now={now} ttls={s.ttls} />
                 <a
                   className="truncate underline"
                   href={s.url}

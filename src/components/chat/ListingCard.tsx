@@ -1,13 +1,15 @@
 import { ArrowUpRight, Bath, BedDouble, Heart } from 'lucide-react'
 import type { ListingCard as Card } from '../../../convex/listings/queries'
 import { formatAgo, freshnessOf } from '../../../convex/shared/freshness'
+import type { FreshnessConfig } from '../../../convex/shared/freshness'
 import type { PropertyType } from '../../../convex/shared/listing'
 import { money } from '#/lib/format'
 
 const FRESHNESS_LABEL = {
-  fresh: 'Checked in the last day',
-  aging: 'Checked this week',
-  stale: 'Not checked for over a week',
+  // Windows are per site (24 hours and 7 days by default), so labels don't name a period.
+  fresh: 'Recently checked',
+  aging: 'Due for a re-check',
+  stale: 'Out of date',
 }
 export const TYPE_LABEL: Record<PropertyType, string> = {
   apartment: 'Apartment',
@@ -43,8 +45,17 @@ export function PriceChange({ card }: { card: Card }) {
   )
 }
 
-export function FreshnessDot({ lastScrapedAt, now }: { lastScrapedAt: number; now: number }) {
-  const f = freshnessOf(lastScrapedAt, now)
+export function FreshnessDot({
+  lastScrapedAt,
+  now,
+  ttls,
+}: {
+  lastScrapedAt: number
+  now: number
+  /** The site's freshness windows; the defaults when left out. */
+  ttls?: FreshnessConfig
+}) {
+  const f = freshnessOf(lastScrapedAt, now, ttls)
   return (
     <span
       className="inline-block size-2 shrink-0 rounded-full"
@@ -89,7 +100,7 @@ export function ListingCard({
       </div>
       <div className="flex flex-1 flex-col gap-1 p-3">
         <div className="flex items-center gap-2">
-          <FreshnessDot lastScrapedAt={card.lastScrapedAt} now={now} />
+          <FreshnessDot lastScrapedAt={card.lastScrapedAt} now={now} ttls={card.ttls} />
           {onOpen ? (
             <button
               type="button"

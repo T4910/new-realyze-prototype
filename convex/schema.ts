@@ -156,6 +156,8 @@ export default defineSchema({
     error: v.optional(v.object({ kind: v.string(), message: v.string() })),
     listingId: v.optional(v.id('listings')),
     searchPageId: v.optional(v.id('searchPages')),
+    /** Whether the last successful listing scrape changed a volatile field. */
+    changed: v.optional(v.boolean()),
     startedAt: v.optional(v.number()),
     finishedAt: v.optional(v.number()),
   })

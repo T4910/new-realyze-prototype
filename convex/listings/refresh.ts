@@ -7,6 +7,7 @@ import { requireUser } from '../lib/auth'
 import { applyCredit } from '../lib/credits'
 import { utcDay } from '../lib/time'
 import { FREE_REFRESHES_PER_DAY, REFRESH_COOLDOWN_MS, REFRESH_COST } from '../shared/pricing'
+import { scrapeListingJob } from '../scraping/jobs'
 import type { ScrapeListingResult } from './pipeline'
 
 /**
@@ -38,6 +39,7 @@ export type RefreshClaim =
   | { status: 'cooldown'; cooldownEndsAt: number }
   | {
       status: 'claimed'
+      userId: Id<'users'>
       url: string
       day: string
       chargeId: Id<'creditLedger'> | null
@@ -79,6 +81,7 @@ export const claim = internalMutation({
     await ctx.db.patch(listingId, { lastRefreshedAt: now })
     return {
       status: 'claimed',
+      userId: user._id,
       url: listing.url,
       day,
       chargeId,
@@ -130,10 +133,9 @@ export const refresh = action({
     })
     if (claimed.status === 'cooldown') return claimed
     const charged = claimed.chargeId !== null
-    const result: ScrapeListingResult = await ctx.runAction(
-      internal.listings.pipeline.scrapeListing,
-      { url: claimed.url },
-    )
+    const result: ScrapeListingResult = await scrapeListingJob(ctx, claimed.url, {
+      requestedBy: claimed.userId,
+    })
     if (result.ok) return { status: 'refreshed', changed: result.changed, charged }
     // A page that is gone is a real answer: the listing is now marked removed.
     if (result.error.kind === 'not_found') return { status: 'removed', charged }

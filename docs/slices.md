@@ -177,6 +177,14 @@ Delivers:
   - Holds the provider, fallback provider, listing TTL (24 hours), hard limit (7 days), search-page TTL (6 hours), whether the site is enabled, and the failure counters.
   - Code reads it, with the ADR defaults when a field is missing.
 
+How it is built:
+
+- `convex/scraping/jobs.ts` keeps one `scrapeJobs` row per key (the normalised listing URL, or `search:<site>:<params key>`). `claim` runs in one transaction: it joins a running job, or takes the row over and runs it. Refresh and the agent's live search both scrape through `scrapeListingJob` and `scrapeSearchPageJob`; a request that joins waits for the running job (up to 90 seconds) and gets its result.
+- A failure that may pass (timeout, rate limit, provider error, a block) puts the job back to `queued` and schedules a retry after 30s, 1m, then 2m, for 4 attempts in all. Configuration problems, pages that are gone and sites in back-off are not retried. A request for a job waiting on a retry runs it straight away. Retries only run on our keys, since a user's key is never stored on a job.
+- A running job older than 10 minutes is treated as abandoned and can be taken over.
+- Back-off (`convex/scraping/backoff.ts`): from the fifth consecutive failure a site gets `backoffUntil`, 15 minutes at first and doubling with each further failure, up to a day. Any success clears it. `claim`, scheduled retries and `fetchPage` all skip a site in back-off.
+- Freshness windows come from `siteConfigs` through `resolveTtls`, with the defaults for unset fields. Cards and the listing page carry each site's windows, so the freshness dot uses them.
+
 Acceptance:
 
 1. A test shows that two concurrent requests for one URL produce one job.

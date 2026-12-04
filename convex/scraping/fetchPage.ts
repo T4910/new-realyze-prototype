@@ -22,7 +22,8 @@ export type FetchPageOptions = {
 /**
  * Fetches one page as markdown through the site's scraping provider.
  *
- * - Refuses hosts that are not an enabled site, before any network call.
+ * - Refuses hosts that are not an enabled site, or a site in back-off, before
+ *   any network call.
  * - Uses the site's provider, or its fallback once the site has switched.
  * - Records the outcome on the site; if this result switches the site to its
  *   fallback, retries once with the fallback straight away.
@@ -41,6 +42,12 @@ export async function fetchPage(
   const site = await ctx.runQuery(internal.siteConfigs.getByHost, { host })
   if (!site || !site.enabled) {
     throw new ScrapeError('blocked', `${host} is not an enabled site`)
+  }
+  if (site.backoffUntil && site.backoffUntil > Date.now()) {
+    throw new ScrapeError(
+      'site_backoff',
+      `${host} is paused after repeated failures until ${new Date(site.backoffUntil).toISOString()}`,
+    )
   }
 
   const provider: ScrapeProvider =

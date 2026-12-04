@@ -4,9 +4,11 @@ import type { Id } from '../_generated/dataModel'
 import { internalAction } from '../_generated/server'
 import type { ActionCtx } from '../_generated/server'
 import { searchParamsKey } from '../shared/searchParams'
+import type { SearchParams } from '../shared/searchParams'
 import { hostOf } from '../shared/url'
 import { ScrapeError, fetchPage } from '../scraping/fetchPage'
 import { vScrapeProvider, vSearchParams } from '../validators'
+import type { ScrapeProvider } from '../validators'
 import {
   ExtractionNotConfigured,
   assertExtractionConfigured,
@@ -77,63 +79,83 @@ async function saveWithRaw<T>(
   }
 }
 
+type UserKey = { provider: ScrapeProvider; apiKey: string; zone?: string }
+
 /**
  * Scrapes one listing details page, extracts it and saves it.
  * A page that is gone (404/410) marks a known listing as removed.
+ * Callers go through scrape jobs (scraping/jobs.ts), which add de-duplication and retries.
  */
-export const scrapeListing = internalAction({
-  args: { url: v.string(), userKey: vUserKey },
-  handler: async (ctx, { url, userKey }): Promise<ScrapeListingResult> => {
-    try {
-      // Before scraping, so a missing key doesn't spend a provider call.
-      assertExtractionConfigured()
-    } catch (error) {
-      return { ok: false, error: asPipelineError(error) }
+export async function runScrapeListing(
+  ctx: ActionCtx,
+  url: string,
+  userKey?: UserKey,
+): Promise<ScrapeListingResult> {
+  try {
+    // Before scraping, so a missing key doesn't spend a provider call.
+    assertExtractionConfigured()
+  } catch (error) {
+    return { ok: false, error: asPipelineError(error) }
+  }
+  let page
+  try {
+    page = await fetchPage(ctx, url, { userKey })
+  } catch (error) {
+    if (error instanceof ScrapeError && error.kind === 'not_found') {
+      await ctx.runMutation(internal.listings.store.markRemoved, { url })
     }
-    let page
-    try {
-      page = await fetchPage(ctx, url, { userKey })
-    } catch (error) {
-      if (error instanceof ScrapeError && error.kind === 'not_found') {
-        await ctx.runMutation(internal.listings.store.markRemoved, { url })
-      }
-      return { ok: false, error: asPipelineError(error) }
-    }
-    try {
-      const data = await extractListing(page.finalUrl, page.markdown)
-      const saved: { listingId: Id<'listings'>; created: boolean; changed: boolean } =
-        await saveWithRaw(ctx, page.markdown, (raw) =>
-          ctx.runMutation(internal.listings.store.saveDetail, { url, data, raw }),
-        )
-      return { ok: true, ...saved }
-    } catch (error) {
-      return { ok: false, error: asPipelineError(error) }
-    }
-  },
-})
+    return { ok: false, error: asPipelineError(error) }
+  }
+  try {
+    const data = await extractListing(page.finalUrl, page.markdown)
+    const saved: { listingId: Id<'listings'>; created: boolean; changed: boolean } =
+      await saveWithRaw(ctx, page.markdown, (raw) =>
+        ctx.runMutation(internal.listings.store.saveDetail, { url, data, raw }),
+      )
+    return { ok: true, ...saved }
+  } catch (error) {
+    return { ok: false, error: asPipelineError(error) }
+  }
+}
 
 /** Scrapes one search results page, extracts its cards and caches it under the search key. */
+export async function runScrapeSearchPage(
+  ctx: ActionCtx,
+  url: string,
+  params: SearchParams,
+  userKey?: UserKey,
+): Promise<ScrapeSearchPageResult> {
+  try {
+    assertExtractionConfigured()
+    const page = await fetchPage(ctx, url, { userKey })
+    const { listings } = await extractSearchPage(page.finalUrl, page.markdown)
+    const saved: { searchPageId: Id<'searchPages'>; listingIds: Id<'listings'>[] } =
+      await saveWithRaw(ctx, page.markdown, (raw) =>
+        ctx.runMutation(internal.listings.store.saveSearchPage, {
+          key: searchParamsKey(params),
+          siteHost: hostOf(url),
+          url,
+          params,
+          cards: listings,
+          raw,
+        }),
+      )
+    return { ok: true, ...saved }
+  } catch (error) {
+    return { ok: false, error: asPipelineError(error) }
+  }
+}
+
+/** One listing scrape without a job, for admin tools and tests. */
+export const scrapeListing = internalAction({
+  args: { url: v.string(), userKey: vUserKey },
+  handler: (ctx, { url, userKey }): Promise<ScrapeListingResult> =>
+    runScrapeListing(ctx, url, userKey),
+})
+
+/** One search-page scrape without a job, for admin tools and tests. */
 export const scrapeSearchPage = internalAction({
   args: { url: v.string(), params: vSearchParams, userKey: vUserKey },
-  handler: async (ctx, { url, params, userKey }): Promise<ScrapeSearchPageResult> => {
-    try {
-      assertExtractionConfigured()
-      const page = await fetchPage(ctx, url, { userKey })
-      const { listings } = await extractSearchPage(page.finalUrl, page.markdown)
-      const saved: { searchPageId: Id<'searchPages'>; listingIds: Id<'listings'>[] } =
-        await saveWithRaw(ctx, page.markdown, (raw) =>
-          ctx.runMutation(internal.listings.store.saveSearchPage, {
-            key: searchParamsKey(params),
-            siteHost: hostOf(url),
-            url,
-            params,
-            cards: listings,
-            raw,
-          }),
-        )
-      return { ok: true, ...saved }
-    } catch (error) {
-      return { ok: false, error: asPipelineError(error) }
-    }
-  },
+  handler: (ctx, { url, params, userKey }): Promise<ScrapeSearchPageResult> =>
+    runScrapeSearchPage(ctx, url, params, userKey),
 })
