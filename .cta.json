@@ -1,0 +1,19 @@
+{
+  "projectName": "realyze-web",
+  "mode": "file-router",
+  "bundler": "vite",
+  "typescript": true,
+  "tailwind": true,
+  "packageManager": "pnpm",
+  "git": false,
+  "install": true,
+  "intent": false,
+  "addOnOptions": {},
+  "projectPreset": "default",
+  "routerOnly": false,
+  "includeExamples": true,
+  "version": 1,
+  "addOns": true,
+  "framework": "react",
+  "chosenAddOns": ["ai", "convex", "store", "tanstack-query"]
+}

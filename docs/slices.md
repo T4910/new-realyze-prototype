@@ -1,0 +1,319 @@
+# Build slices
+
+The implementation plan for [ADR 0001](./adr/0001-global-listing-index.md). Each slice lists what it delivers and the **acceptance criteria** a reviewer checks it against. Terms follow [GLOSSARY.md](../GLOSSARY.md).
+
+## Ground rules for every slice
+
+- **Stack.** TanStack Start file routes, Convex as the database and backend, TanStack Query through `@convex-dev/react-query`, TanStack AI for chat and extraction, Tailwind for the UI.
+- **Checks that must pass:** `pnpm exec tsc --noEmit`, `pnpm exec tsc --noEmit -p convex`, `vp lint`, `vp fmt --check` and `vp test`.
+- **Tests.** Convex logic is tested with `convex-test` under `convex/**/*.test.ts`. Pure helpers are tested next to their source under `src/**/*.test.ts`.
+- **Configuration.**
+  - External services (Google OAuth, Anthropic, Firecrawl, Bright Data, ScrapingBee, Resend, Paystack) are read from environment variables. They are listed in `.env.example`, and in `docs/env.md` with where each one is set (the Convex dashboard or `.env.local`).
+  - Code must not crash at import time when a key is missing. It fails with a clear error only when that feature is used.
+- **No secrets in the repo.**
+- **Credits.** Every movement of credits is a row in `creditLedger`, and `users.credits` is only changed alongside a ledger row in the same mutation.
+
+## Slice 1: auth, users, schema and app shell
+
+Delivers:
+- Better Auth through `@convex-dev/better-auth`, with Google as the only social provider.
+- The `api/auth/$` route.
+- A `users` table, linked to the auth user, with `role: 'user' | 'admin'`, `credits`, `createdAt`, `lastAccessedAt` and `settings`.
+- On first sign-in:
+  - Create the `users` row.
+  - Grant 2 welcome credits, with a ledger row of kind `welcome`.
+  - Set `role` to `admin` when the email is listed in the `ADMIN_EMAILS` Convex environment variable, which is comma-separated and case-insensitive.
+- The **full Convex schema** for every table in the ADR, so later slices only add functions.
+- The app shell:
+  - A left sidebar with "New chat", the list of conversations, the credits balance, and links to Dashboard and Settings.
+  - A sign-in page.
+  - Signed-out users are sent to sign-in on every route except `/`, `/sign-in` and `/listings/$id`.
+- The settings dialog, opened with `?settings=<tab>`. Its tabs are `account`, `credits`, `buy`, `notifications` and `providers`. Each tab is a placeholder until its slice.
+- The template demo routes and components (`src/routes/demo`, `demo-*`, guitars, todos and products) are removed.
+
+Acceptance:
+1. `convex/schema.ts` defines all of these tables: `users`, `creditLedger`, `conversations`, `messages`, `listings`, `listingSnapshots`, `searchPages`, `scrapeJobs`, `siteConfigs`, `rawPages`, `favorites`, `notifications`, `listingDuplicates`, `duplicateVotes`, `listingGroups`, `refreshUsage`, `payments` and `providerCredentials`. Each has the indexes its queries use.
+2. A test shows that the first `ensureUser` call for a new auth user creates a `users` row with 2 credits and one `welcome` ledger row, and that a second call creates neither.
+3. A test shows that an email in `ADMIN_EMAILS` gets `role: 'admin'`, and that other emails get `user`.
+4. `?settings=credits` opens the dialog on the Credits tab. Closing the dialog removes the parameter.
+5. No `demo` route or file remains.
+
+## Slice 2: `fetchPage` and the provider trial
+
+Delivers:
+- `convex/scraping/fetchPage.ts`, exporting `fetchPage(url, { provider, apiKey? })`, which returns `{ markdown, finalUrl, statusCode, provider }` or throws a typed `ScrapeError` with `kind: 'blocked' | 'not_found' | 'rate_limited' | 'provider_error' | 'timeout'`.
+- Firecrawl, Bright Data Web Unlocker and ScrapingBee implementations behind that one interface.
+- Provider choice: the site's configured provider, or the fallback after two `blocked` errors in a row for that site.
+- `scripts/scrape-trial.ts`:
+  - Takes a list of sites and URLs and fetches about 20 pages per site with each provider.
+  - Writes success rates to `docs/scrape-trial.md`.
+  - It needs real keys, so running it is a manual step for the user.
+- A seed list of `siteConfigs` for the Nigerian portals named in the old agent's tasks config. `zillow.com`, `realtor.com` and `redfin.com` are seeded with `enabled: false`.
+
+Acceptance:
+1. Unit tests with a mocked `fetch` cover each provider's request shape and the mapping of its errors to `ScrapeError` kinds.
+2. A test shows that a site falls back to its configured fallback provider after two consecutive `blocked` results, and that one success resets the count.
+3. `fetchPage` refuses a URL whose host is not an enabled site, by throwing `ScrapeError` of kind `blocked` before any network call.
+4. The trial script exists, documents how to run it, and has not been run (no keys).
+
+## Slice 3: extraction into listings, snapshots and raw pages
+
+Delivers:
+- `src/lib/listing-schema.ts` (shared): the Zod schema from the ADR (price, rooms, location, property type enum, images, amenities, contact, listed date, raw text, status).
+- `normalizeListingUrl(url)`: lower-cases the host, removes `www.`, removes tracking parameters (`utm_*`, `fbclid`, `gclid`, `ref`), sorts the remaining query parameters, and removes the trailing slash and the hash.
+- An extraction action that uses TanStack AI structured output with that schema, on our server key, never a user's key.
+- An `upsertListing` mutation:
+  - Inserts or updates the listing by normalised URL.
+  - Writes a `listingSnapshots` row only when a volatile field (price amount, currency or period, status, availability) changed, or when the listing is new.
+  - Sets `lastScrapedAt`.
+- Search-page extraction: a results page becomes a list of listing URLs plus partial fields.
+- Raw markdown is stored in Convex file storage, with a `rawPages` row (`storageId`, `size`, `listingId`, `createdAt`).
+
+Acceptance:
+1. A table-driven test for `normalizeListingUrl`.
+2. Tests show that `upsertListing`:
+   - Called twice with identical data, creates one listing and one snapshot.
+   - Called with a changed price, creates a second snapshot.
+   - Called with a changed description only, creates no new snapshot.
+3. A test shows the schema rejects an unknown property type and accepts a price with an `amount` of null (price on request).
+4. Extraction does not run at import time and errors clearly when `ANTHROPIC_API_KEY` is missing.
+
+## Slice 4: agent tools and the chat UI
+
+Delivers:
+- A chat server route at `/api/chat`:
+  - Requires a session.
+  - Charges 0.5 credits per user message, through a ledger row of kind `chat`, before calling the model. A user's own AI key skips the charge in slice 13.
+  - Refuses with HTTP 402 when the balance is below 0.5.
+- Conversation and message persistence in Convex.
+- Agent tools:
+  - `searchListings(params)`:
+    - Searches the index first.
+    - Its params are the normalised search parameters from the ADR (site, country, city or area, property type, bedroom range, price range, currency, buy or rent).
+    - It returns listing IDs plus a `sources` summary.
+    - It treats a cached `searchPages` row for the same parameter hash as fresh for 6 hours, or the site's own setting.
+  - `scrapeSearchPage(site, params)`: a live search on one site. It goes through `scrapeJobs` (slice 6) and caches the result under the parameter hash.
+  - `getListing(id)`.
+- `searchParamsKey(params)`: a stable hash of the sorted, normalised parameters. The same search worded differently gives the same key.
+- The chat UI:
+  - New-chat page with suggested prompts.
+  - Message list.
+  - Each assistant message has a collapsed "Searched" summary line ("9 from index · 2 sites checked live") that expands to show each source.
+  - **Up to 3 listing cards inline** and a "View all N" button that opens the **properties panel**.
+- Cards come from listing IDs through live Convex queries. They show the image, title, area, price, any price change since the first snapshot, bedrooms and bathrooms, type, a freshness dot (green under 24 hours, amber up to 7 days, red after that), the number of sources when grouped, ♡ and ↗.
+
+Acceptance:
+1. A test shows `searchParamsKey` is order-independent and ignores case and whitespace in location strings.
+2. A test shows that `searchListings` returns indexed listings that match the filters and excludes listings whose status is `removed`, `sold` or `let`.
+3. A test shows that a chat turn charges exactly 0.5 credits with one ledger row, and is refused when the balance is too low.
+4. The `~!J` format is not used anywhere.
+5. The properties panel and inline cards render from listing IDs, not from copied listing data.
+
+## Slice 5: listing views, freshness and refresh
+
+Delivers:
+- A compact listing view inside the properties panel, with ← Back, ♡, ↗ and ⤢ (opens `/listings/$id`).
+- `/listings/$id`, which is public:
+  - Gallery, details, amenities, contact.
+  - Sources with each one's price and freshness.
+  - An "Updated X ago" badge, Refresh, Watch.
+  - Price history from snapshots.
+  - Possible duplicates with voting (slice 10).
+- Viewing the page sets `listings.lastAccessedAt`. Nothing else updates it.
+- Refresh:
+  - **One-hour cooldown per listing.** Within the cooldown it returns the current data and charges nothing.
+  - **20 free refreshes per user per day.** After that, each refresh costs 0.1 credits, with a ledger row of kind `refresh`.
+  - It is refused when the balance is too low.
+
+Acceptance:
+1. Tests cover:
+   - Cooldown: a second refresh within the hour does not scrape and does not charge.
+   - The 21st refresh in one day charges 0.1 credits.
+   - An empty balance refuses a paid refresh.
+2. A test shows that a page view updates `lastAccessedAt`, and that search and refresh do not.
+3. `/listings/$id` renders without sign-in. Refresh, Watch and voting prompt signed-out users to sign in.
+
+## Slice 6: scrape jobs, back-off and site config
+
+Delivers:
+- `scrapeJobs`:
+  - Keyed by normalised URL, or by the search-page key.
+  - Statuses: `queued`, `running`, `succeeded` and `failed`.
+  - A request for a URL with a queued or running job returns that job instead of starting a new one.
+- Failures:
+  - Retried with exponential back-off.
+  - Each failure increments the site's `consecutiveFailures`.
+  - When a site passes a threshold, it is marked `backoffUntil` and skipped until then.
+- `siteConfigs`:
+  - Holds the provider, fallback provider, listing TTL (24 hours), hard limit (7 days), search-page TTL (6 hours), whether the site is enabled, and the failure counters.
+  - Code reads it, with the ADR defaults when a field is missing.
+
+Acceptance:
+1. A test shows that two concurrent requests for one URL produce one job.
+2. A test shows that a failed job schedules a retry with a growing delay, and that a site in back-off is skipped.
+3. Tests show that TTLs come from `siteConfigs` when they are set, and fall back to the defaults when they are not.
+
+## Slice 7: credits ledger and the Credits & usage tab
+
+Delivers:
+- A single `applyCredit(userId, delta, kind, meta)` helper. Kinds:
+  - `welcome`, `chat`, `refresh`, `recheck`
+  - `purchase`, `auto_topup`
+  - `admin_adjustment`, `refund`
+- The Credits tab:
+  - Balance, credits used this month, and free refreshes used today.
+  - Spending by kind over 30 days.
+  - The activity log, paginated and filterable by kind, with CSV export.
+
+Acceptance:
+1. A test shows that `applyCredit` refuses a debit that would make the balance negative, and leaves no ledger row.
+2. A test shows that the balance always equals the sum of the user's ledger rows, after a mixed sequence of charges.
+3. The CSV export contains exactly the filtered rows.
+
+## Slice 8: favorites, re-checks, dashboard, notifications and Resend
+
+Delivers:
+- Favorites:
+  - Fields: `userId`, `listingId`, `checkFrequency`, `lastCheckedAt`, `nextCheckAt`, `paused`.
+  - `checkFrequency` is one of `none`, `6h`, `12h`, `24h`, `72h` or `7d`, and defaults to `24h`.
+- Re-check cron:
+  - Every 15 minutes, it checks favorites that are due.
+  - **A re-check is free when the listing is already fresh within its TTL**, and no scrape happens.
+  - Otherwise it charges the per-check price: 6h 0.10, 12h 0.08, 24h, 72h and 7d 0.05.
+  - When the balance is empty, it pauses the favorite and notifies the user.
+- Notifications:
+  - A `notifications` row is created for each snapshot change on a favorited listing.
+  - Kinds: `price_drop`, `price_rise`, `status_change` (sold, let or removed), `back_on_market` and `low_credits`.
+- The dashboard:
+  - Stat cards: watching, price drops this week, gone, and free refreshes left.
+  - A change feed filterable by kind.
+  - A favorites table with price, change, status, when last checked, an inline frequency dropdown, and actions (↻ ↗ ✕).
+  - A note when the listing is also on other sites.
+  - An unread badge on the sidebar's Dashboard link.
+- The Notifications settings tab:
+  - Per kind, whether it shows in the app and whether it is emailed.
+  - Defaults: email for price drop and sold or let only.
+  - Email timing: `instant`, `daily`, `weekly` or `monthly`, with a time of day, and a weekday for weekly.
+- Emails through the `@convex-dev/resend` component:
+  - Instant emails, plus a digest cron that groups unsent notifications by the user's chosen timing.
+  - Each email has a link to `/?settings=notifications`.
+
+Acceptance:
+1. Tests cover:
+   - A re-check of a fresh listing charges nothing.
+   - A due re-check charges the right price for its frequency.
+   - An empty balance pauses the favorite and creates a `low_credits` notification.
+2. A test shows a price drop on a favorited listing creates a `price_drop` notification for each user watching it.
+3. A test shows the digest groups a user's pending notifications into one email, marks them as sent, and respects the chosen timing.
+
+## Slice 9: Paystack, Buy credits and auto top-up
+
+Delivers:
+- Credit packs in a config file, priced in naira (for example 10, 50 and 120 credits).
+- `initializePayment(packId)` calls Paystack's initialize endpoint, creates a pending `payments` row and returns the authorisation URL.
+- A Convex HTTP route at `/paystack/webhook`:
+  - Verifies `x-paystack-signature`, the HMAC-SHA512 of the raw body with the secret key.
+  - On `charge.success`, credits the pack exactly once, idempotently by reference, with a `purchase` ledger row.
+  - Stores the authorisation code for auto top-up when it is reusable.
+- Auto top-up:
+  - Off by default.
+  - When a debit leaves the balance below the user's threshold, it charges the saved authorisation for the chosen pack, through a scheduled action.
+- The Buy credits tab: packs, auto top-up controls, the re-check price table, and receipts (a payments list).
+
+Acceptance:
+1. A test shows that a webhook with a bad signature is rejected (401) and changes nothing.
+2. A test shows that the same `charge.success` delivered twice credits once.
+3. A test shows that auto top-up is scheduled when the balance falls below the threshold, and not when auto top-up is off.
+
+## Slice 10: duplicate scoring, voting and listing groups
+
+Delivers:
+- `scoreDuplicatePair(a, b)`, a pure function returning `{ score, reasons[] }`. It compares:
+  - Price within 5%, the same bedrooms, bathrooms and property type, and the same area or city.
+  - Title similarity, and whether the phone numbers or image URLs overlap.
+- Image hashing is noted as a follow-up and not built.
+- On listing insert, or a change to a key field, a scheduled job scores candidates from the same city and property type, and creates `suggested` pairs at or above the threshold.
+- Voting:
+  - One vote per user per pair, which can be changed.
+  - Only users whose accounts are at least 24 hours old and who have at least one conversation are eligible.
+  - A pair is decided at 20 or more eligible votes with at least 75% agreement, becoming `confirmed` or `rejected`.
+  - A decided pair reopens if agreement drops below 60%.
+  - Admins can override.
+- `listingGroups`:
+  - A confirmed pair joins or merges groups transitively. A reopened or rejected pair rebuilds the groups it touched.
+  - Search returns one card per group, with its sources.
+
+Acceptance:
+1. Unit tests for `scoreDuplicatePair` with near-identical, different and borderline pairs.
+2. Voting tests cover:
+   - Ineligible votes are ignored.
+   - 20 votes at 75% or more confirm the pair.
+   - 20 votes at 70% leave it open.
+   - Changing votes so agreement drops below 60% reopens a confirmed pair.
+3. A test shows that A–B plus B–C gives one group of three, and that rejecting B–C splits C out.
+4. A test shows that search collapses a group into one result.
+
+## Slice 11: storage eviction for raw pages
+
+Delivers:
+- The budget comes from the `RAW_PAGE_BUDGET_BYTES` environment variable, defaulting to 5 GB.
+- Usage is the sum of `rawPages.size`, kept in a counter row so it isn't recomputed each time.
+- A daily cron:
+  - Runs when usage passes 80% of the budget.
+  - Deletes raw pages whose listing has not been viewed for over 60 days, oldest view first, until usage is below 70%.
+  - If that isn't enough, also deletes those unviewed for over 30 days.
+  - Never deletes pages viewed within 30 days.
+  - If usage is still above 80%, it creates an admin notification.
+
+Acceptance:
+1. Tests cover:
+   - Nothing is deleted under 80%.
+   - Pages unviewed for over 60 days are deleted first, oldest first, and deletion stops at 70%.
+   - The 30-day stage runs only when needed.
+   - Pages viewed within 30 days are never deleted.
+   - The admin is alerted when usage stays high.
+2. A test shows the usage counter stays equal to the sum of `rawPages.size` after inserts and deletes.
+
+## Slice 12: the admin page
+
+Delivers `/admin`, which only admins can open; for anyone else, the server rejects every query and mutation it uses. It shows:
+- **Sites table:**
+  - Last scraped, success rate over 24 hours and 7 days, back-off state, provider and fallback, enabled.
+  - Editable listing TTL, hard limit and search-page TTL.
+- **Recent scrape jobs**, failures first.
+- **Duplicate pairs** with vote counts, and a confirm or reject override.
+- **Storage use** against the budget.
+- **Scraping spend:** pages per provider over 30 days, multiplied by each provider's price per page, which is set in config.
+
+Acceptance:
+1. A test shows that every admin query and mutation throws for a non-admin user.
+2. A test shows that a `siteConfigs` edit made from the admin page is used by the TTL logic.
+
+## Slice 13: bring your own keys and the Providers tab
+
+Delivers:
+- `providerCredentials`, holding:
+  - `userId`, `provider`, `kind` (`api_key` or `oauth`), `ciphertext`, `iv`, `last4`, `verifiedAt`, `createdAt`.
+  - Providers are `openai`, `anthropic`, `gemini`, `openrouter`, `chatgpt`, `firecrawl`, `brightdata` and `scrapingbee`.
+- AES-GCM encryption in Convex actions, with the master key from the `CREDENTIALS_MASTER_KEY` environment variable.
+  - Only `last4` reaches the client.
+  - A key is verified with a cheap provider call when it is saved.
+- OpenRouter OAuth (PKCE).
+- Sign in with ChatGPT:
+  - Wired behind an `OPENAI_CHATGPT_CLIENT_ID` feature flag. OpenAI's access for commercial apps is by application, so the UI shows "coming soon" when the flag is unset.
+- Use of a user's own keys:
+  - Their AI access **only pays for chat replies**. Extraction always uses our key.
+  - Their scraper key pays for their own live scrapes, refreshes and re-checks.
+  - Cooldown and deduplication still apply.
+  - It can only reach enabled sites.
+  - Results go into the global index without recording whose key fetched them.
+- The `onKeyFailure` setting:
+  - `fallback_to_credits` (the default) or `stop`.
+  - When a ChatGPT plan hits its cap, the user is asked before continuing on credits.
+- The Providers tab is shown with a "coming soon" label for each provider whose environment flag is unset.
+
+Acceptance:
+1. A test shows that encrypt → decrypt round-trips, and that no query returns `ciphertext` or `iv`.
+2. Tests show that a chat turn with a working user AI key charges no credits, and that one with a failing key follows `onKeyFailure`.
+3. A test shows that a refresh using a user scraper key charges no credits but still respects the cooldown.
+4. A test shows that a user key for a disabled site is refused.
