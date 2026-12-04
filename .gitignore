@@ -15,3 +15,6 @@ todos.json
 # Reference copy of the old app (its own Git repo)
 /realyze/
 .verification/
+
+# Real URLs for the provider trial (copy of the example)
+/scripts/trial-urls.json

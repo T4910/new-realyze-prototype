@@ -45,14 +45,14 @@ Acceptance:
 
 Delivers:
 
-- `convex/scraping/fetchPage.ts`, exporting `fetchPage(url, { provider, apiKey? })`, which returns `{ markdown, finalUrl, statusCode, provider }` or throws a typed `ScrapeError` with `kind: 'blocked' | 'not_found' | 'rate_limited' | 'provider_error' | 'timeout'`.
-- Firecrawl, Bright Data Web Unlocker and ScrapingBee implementations behind that one interface.
-- Provider choice: the site's configured provider, or the fallback after two `blocked` errors in a row for that site.
+- `convex/scraping/providers.ts`: `scrapeWithProvider(url, { provider, apiKey?, country? })`, which returns `{ markdown, finalUrl, statusCode, provider }` or throws a typed `ScrapeError` with `kind: 'blocked' | 'not_found' | 'rate_limited' | 'timeout' | 'provider_error'`. `configuration: true` marks our own setup problems (missing or rejected key, no credits), which never count against a site.
+- Firecrawl (`POST /v2/scrape`), Bright Data Web Unlocker (`POST ub.api.brightdata.com/request`, HTML converted to markdown) and ScrapingBee (`GET /api/v1` with `return_page_markdown`) behind that one interface. A short page matching a known challenge phrase ("Just a moment…", captcha) counts as `blocked`.
+- `convex/scraping/fetchPage.ts`: `fetchPage(ctx, url, { apiKey?, provider? })` for Convex actions. It picks the site's configured provider, or the fallback after two `blocked` errors in a row for that site, records each outcome on the site, and retries once with the fallback when that switch happens. Firecrawl has no Nigerian exit IPs, so the site's country is only passed to the fallbacks.
 - `scripts/scrape-trial.ts`:
-  - Takes a list of sites and URLs and fetches about 20 pages per site with each provider.
-  - Writes success rates to `docs/scrape-trial.md`.
+  - Takes a JSON file of sites and URLs and fetches about 20 pages per site with each provider that has a key.
+  - Writes success rates and failure kinds to `docs/scrape-trial.md`.
   - It needs real keys, so running it is a manual step for the user.
-- A seed list of `siteConfigs` for the Nigerian portals named in the old agent's tasks config. `zillow.com`, `realtor.com` and `redfin.com` are seeded with `enabled: false`.
+- A seed list of `siteConfigs` (`npx convex run siteConfigs:seedSites`, idempotent) for the portals named in the old agent's tasks config. `zillow.com`, `realtor.com` and `redfin.com` are seeded with `enabled: false`.
 
 Acceptance:
 

@@ -15,6 +15,10 @@ import type * as lib_auth from "../lib/auth.js";
 import type * as lib_devLogin from "../lib/devLogin.js";
 import type * as lib_time from "../lib/time.js";
 import type * as lib_users from "../lib/users.js";
+import type * as scraping_actions from "../scraping/actions.js";
+import type * as scraping_fetchPage from "../scraping/fetchPage.js";
+import type * as scraping_providers from "../scraping/providers.js";
+import type * as scraping_sites from "../scraping/sites.js";
 import type * as shared_duplicates from "../shared/duplicates.js";
 import type * as shared_freshness from "../shared/freshness.js";
 import type * as shared_listing from "../shared/listing.js";
@@ -22,6 +26,7 @@ import type * as shared_notifications from "../shared/notifications.js";
 import type * as shared_pricing from "../shared/pricing.js";
 import type * as shared_searchParams from "../shared/searchParams.js";
 import type * as shared_url from "../shared/url.js";
+import type * as siteConfigs from "../siteConfigs.js";
 import type * as users from "../users.js";
 import type * as validators from "../validators.js";
 
@@ -39,6 +44,10 @@ declare const fullApi: ApiFromModules<{
   "lib/devLogin": typeof lib_devLogin;
   "lib/time": typeof lib_time;
   "lib/users": typeof lib_users;
+  "scraping/actions": typeof scraping_actions;
+  "scraping/fetchPage": typeof scraping_fetchPage;
+  "scraping/providers": typeof scraping_providers;
+  "scraping/sites": typeof scraping_sites;
   "shared/duplicates": typeof shared_duplicates;
   "shared/freshness": typeof shared_freshness;
   "shared/listing": typeof shared_listing;
@@ -46,6 +55,7 @@ declare const fullApi: ApiFromModules<{
   "shared/pricing": typeof shared_pricing;
   "shared/searchParams": typeof shared_searchParams;
   "shared/url": typeof shared_url;
+  siteConfigs: typeof siteConfigs;
   users: typeof users;
   validators: typeof validators;
 }>;

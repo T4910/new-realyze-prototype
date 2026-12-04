@@ -1,0 +1,91 @@
+import { v } from 'convex/values'
+import { internalMutation, internalQuery } from './_generated/server'
+import type { MutationCtx } from './_generated/server'
+import { BLOCKS_BEFORE_FALLBACK, SITE_SEEDS } from './scraping/sites'
+import { vScrapeProvider } from './validators'
+
+export const getByHost = internalQuery({
+  args: { host: v.string() },
+  handler: (ctx, { host }) =>
+    ctx.db
+      .query('siteConfigs')
+      .withIndex('by_host', (q) => q.eq('host', host))
+      .unique(),
+})
+
+/** Inserts any seed site that doesn't exist yet. Never overwrites admin edits. */
+export const seedSites = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    let inserted = 0
+    for (const seed of SITE_SEEDS) {
+      const existing = await ctx.db
+        .query('siteConfigs')
+        .withIndex('by_host', (q) => q.eq('host', seed.host))
+        .unique()
+      if (existing) continue
+      await ctx.db.insert('siteConfigs', {
+        ...seed,
+        consecutiveBlocks: 0,
+        consecutiveFailures: 0,
+        useFallback: false,
+      })
+      inserted++
+    }
+    return inserted
+  },
+})
+
+export type ScrapeOutcome = 'success' | 'blocked' | 'failure'
+
+/**
+ * Records one scrape result for a site.
+ * - Two `blocked` results in a row on the primary provider switch the site to
+ *   its fallback provider (sticky until an admin resets it).
+ * - Any success resets both counters.
+ * - Other failures count towards back-off (used by scrape jobs).
+ * Returns whether this result switched the site to its fallback.
+ */
+export async function recordSiteOutcome(
+  ctx: MutationCtx,
+  host: string,
+  provider: string,
+  outcome: ScrapeOutcome,
+) {
+  const site = await ctx.db
+    .query('siteConfigs')
+    .withIndex('by_host', (q) => q.eq('host', host))
+    .unique()
+  if (!site) return { switchedToFallback: false }
+
+  if (outcome === 'success') {
+    await ctx.db.patch(site._id, {
+      consecutiveBlocks: 0,
+      consecutiveFailures: 0,
+      lastScrapedAt: Date.now(),
+    })
+    return { switchedToFallback: false }
+  }
+
+  if (outcome === 'blocked' && provider === site.provider && !site.useFallback) {
+    const blocks = site.consecutiveBlocks + 1
+    const switchNow = blocks >= BLOCKS_BEFORE_FALLBACK && !!site.fallbackProvider
+    await ctx.db.patch(site._id, {
+      consecutiveBlocks: switchNow ? 0 : blocks,
+      useFallback: switchNow,
+    })
+    return { switchedToFallback: switchNow }
+  }
+
+  await ctx.db.patch(site._id, { consecutiveFailures: site.consecutiveFailures + 1 })
+  return { switchedToFallback: false }
+}
+
+export const recordOutcome = internalMutation({
+  args: {
+    host: v.string(),
+    provider: vScrapeProvider,
+    outcome: v.union(v.literal('success'), v.literal('blocked'), v.literal('failure')),
+  },
+  handler: (ctx, { host, provider, outcome }) => recordSiteOutcome(ctx, host, provider, outcome),
+})
