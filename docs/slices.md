@@ -19,7 +19,8 @@ Delivers:
 
 - Better Auth through `@convex-dev/better-auth`, with Google as the only social provider.
 - The `api/auth/$` route.
-- A `users` table, linked to the auth user, with `role: 'user' | 'admin'`, `credits`, `createdAt`, `lastAccessedAt` and `settings`.
+- A `users` table, linked to the auth user by `authId`, with `role: 'user' | 'admin'`, `credits` (integer hundredths of a credit, so 0.5 credits is stored as 50), `createdAt` and per-user settings (notification settings, auto top-up, key-failure policy).
+- A dev/test-only email + password sign-in, enabled by `DEV_PASSWORD_LOGIN=true` on the Convex deployment and `VITE_DEV_PASSWORD_LOGIN=true` in `.env.local`, so the app can be exercised without Google OAuth credentials. Production stays Google-only.
 - On first sign-in:
   - Create the `users` row.
   - Grant 2 welcome credits, with a ledger row of kind `welcome`.
@@ -34,7 +35,7 @@ Delivers:
 
 Acceptance:
 
-1. `convex/schema.ts` defines all of these tables: `users`, `creditLedger`, `conversations`, `messages`, `listings`, `listingSnapshots`, `searchPages`, `scrapeJobs`, `siteConfigs`, `rawPages`, `favorites`, `notifications`, `listingDuplicates`, `duplicateVotes`, `listingGroups`, `refreshUsage`, `payments` and `providerCredentials`. Each has the indexes its queries use.
+1. `convex/schema.ts` defines all of these tables: `users`, `creditLedger`, `conversations`, `messages`, `listings`, `listingSnapshots`, `searchPages`, `scrapeJobs`, `siteConfigs`, `rawPages`, `favorites`, `notifications`, `listingDuplicates`, `duplicateVotes`, `listingGroups`, `refreshUsage`, `payments`, `providerCredentials`, `counters` (running totals such as raw-page bytes) and `oauthStates` (PKCE state for OAuth connects). Each has the indexes its queries use.
 2. A test shows that the first `ensureUser` call for a new auth user creates a `users` row with 2 credits and one `welcome` ledger row, and that a second call creates neither.
 3. A test shows that an email in `ADMIN_EMAILS` gets `role: 'admin'`, and that other emails get `user`.
 4. `?settings=credits` opens the dialog on the Credits tab. Closing the dialog removes the parameter.
