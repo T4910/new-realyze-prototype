@@ -15,7 +15,8 @@
     "fmt": "vp fmt",
     "fmt:check": "vp fmt --check",
     "check": "vp check",
-    "env:push": "node scripts/push-convex-env.mjs"
+    "env:push": "node scripts/push-convex-env.mjs",
+    "start:convex": "pnpm env:push && convex dev"
   },
   "dependencies": {
     "@convex-dev/better-auth": "0.13.1",
