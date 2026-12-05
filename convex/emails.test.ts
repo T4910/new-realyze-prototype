@@ -6,12 +6,15 @@ import type { NotificationSettings } from './shared/notifications'
 import { newTest, signedIn } from './test.setup'
 
 const sent: { to: string; subject: string; html: string }[] = []
+/** Emails after this many sent fail, until it is set back to null. */
+const delivery = { failFrom: null as number | null }
 vi.mock('./lib/email', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./lib/email')>()
   return {
     ...actual,
     deliverEmail: vi.fn(
       async (_ctx: unknown, msg: { to: string; subject: string; html: string }) => {
+        if (delivery.failFrom !== null && sent.length >= delivery.failFrom) return false
         sent.push(msg)
         return true
       },
@@ -21,6 +24,7 @@ vi.mock('./lib/email', async (importOriginal) => {
 
 afterEach(() => {
   sent.length = 0
+  delivery.failFrom = null
   vi.useRealTimers()
 })
 
@@ -198,5 +202,27 @@ describe('digest paging', () => {
     await t.finishAllScheduledFunctions(vi.runAllTimers)
     expect(sent).toHaveLength(2)
     expect((await emailStates(t)).filter((e) => e === 'pending')).toEqual([])
+  })
+
+  it('a digest whose later email fails is finished by the next hourly run', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(MONDAY_8AM_LOCAL)
+    const t = newTest()
+    const userId = await userWith(t, { cadence: 'daily', hour: 8, timezoneOffsetMinutes: 60 })
+    await pending(t, userId, 501)
+    delivery.failFrom = 1 // the first email goes, the second fails
+    await t.mutation(internal.emails.sendDigests, {})
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
+    expect((await emailStates(t)).filter((e) => e === 'pending')).toHaveLength(1)
+
+    delivery.failFrom = null
+    vi.setSystemTime(MONDAY_8AM_LOCAL + HOUR)
+    await t.mutation(internal.emails.sendDigests, {})
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
+    expect((await emailStates(t)).filter((e) => e === 'pending')).toEqual([])
+    expect(sent).toHaveLength(2)
+    expect(
+      await t.run(async (ctx) => (await ctx.db.get(userId))!.digestRestUpTo ?? null),
+    ).toBeNull()
   })
 })

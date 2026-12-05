@@ -11,6 +11,8 @@ import { vNotificationKind } from './validators'
 const WEEK = 7 * 24 * 60 * 60 * 1000
 /** Unread notifications marked read per call. */
 const MARK_READ_BATCH = 500
+/** Price drops counted exactly; above this the card shows "999+". */
+export const PRICE_DROP_COUNT_LIMIT = 999
 
 /** The dashboard's stat cards. */
 export const stats = query({
@@ -27,17 +29,25 @@ export const stats = query({
       const l = await ctx.db.get(f.listingId)
       if (l && INACTIVE_STATUSES.includes(l.status)) gone++
     }
-    const recent = await ctx.db
+    // Read through the kind index, so other notifications never crowd drops out.
+    const drops = await ctx.db
       .query('notifications')
-      .withIndex('by_user', (q) => q.eq('userId', user._id).gte('_creationTime', now - WEEK))
-      .take(1000)
+      .withIndex('by_user_kind', (q) =>
+        q
+          .eq('userId', user._id)
+          .eq('kind', 'price_drop')
+          .gte('_creationTime', now - WEEK),
+      )
+      .take(PRICE_DROP_COUNT_LIMIT + 1)
     const usage = await ctx.db
       .query('refreshUsage')
       .withIndex('by_user_day', (q) => q.eq('userId', user._id).eq('day', utcDay(now)))
       .unique()
     return {
       watching: favs.length,
-      priceDropsThisWeek: recent.filter((n) => n.kind === 'price_drop').length,
+      priceDropsThisWeek: Math.min(drops.length, PRICE_DROP_COUNT_LIMIT),
+      /** True when there were more than `PRICE_DROP_COUNT_LIMIT`. */
+      priceDropsCapped: drops.length > PRICE_DROP_COUNT_LIMIT,
       gone,
       freeRefreshesLeft: Math.max(0, FREE_REFRESHES_PER_DAY - (usage?.count ?? 0)),
     }

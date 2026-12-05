@@ -56,7 +56,10 @@ function Stats() {
   const { data } = useQuery(convexQuery(api.dashboard.stats, {}))
   const cards = [
     ['Watching', data?.watching],
-    ['Price drops this week', data?.priceDropsThisWeek],
+    [
+      'Price drops this week',
+      data && (data.priceDropsCapped ? `${data.priceDropsThisWeek}+` : data.priceDropsThisWeek),
+    ],
     ['Gone', data?.gone],
     ['Free refreshes left', data?.freeRefreshesLeft],
   ] as const

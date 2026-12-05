@@ -78,6 +78,14 @@ export const sendDigests = internalMutation({
         await dropPending(ctx, userId)
         continue
       }
+      // A digest whose later emails didn't all go out is finished first,
+      // whether or not a new one is due.
+      if (user.digestRestUpTo !== undefined) {
+        const rest = await sendRest(ctx, user, user.digestRestUpTo)
+        if (rest === 'failed') return { sent }
+        sent++
+        continue
+      }
       const settings = withDefaults(user.notificationSettings)
       const due =
         settings.cadence === 'instant' || isDigestDue(settings, now, user.lastDigestSentAt)
@@ -94,7 +102,10 @@ export const sendDigests = internalMutation({
       if (batch === 'failed') return { sent } // email is down: try again next hour
       if (settings.cadence !== 'instant') await ctx.db.patch(userId, { lastDigestSentAt: now })
       // More than one email's worth: the rest of this digest follows straight away.
+      // `digestRestUpTo` marks it unfinished until the last email goes, so a
+      // failure is picked up again by the next hourly run.
       if (batch === 'more') {
+        await ctx.db.patch(userId, { digestRestUpTo: upTo })
         await ctx.scheduler.runAfter(0, internal.emails.sendDigestRest, { userId, upTo })
       }
       sent++
@@ -117,14 +128,23 @@ export const sendDigestRest = internalMutation({
   args: { userId: v.id('users'), upTo: v.number() },
   handler: async (ctx, { userId, upTo }) => {
     const user = await ctx.db.get(userId)
-    if (!user || user.deletedAt) return
-    const batch = await sendBatch(ctx, user, upTo)
-    // On a delivery failure the rows stay pending for the next hourly run.
-    if (batch === 'more') {
-      await ctx.scheduler.runAfter(0, internal.emails.sendDigestRest, { userId, upTo })
-    }
+    if (!user || user.deletedAt || user.digestRestUpTo !== upTo) return
+    // On a delivery failure `digestRestUpTo` stays, and the hourly run resumes it.
+    await sendRest(ctx, user, upTo)
   },
 })
+
+/** Sends the next batch of an unfinished digest; schedules the one after, or marks it done. */
+async function sendRest(ctx: MutationCtx, user: Doc<'users'>, upTo: number) {
+  const batch = await sendBatch(ctx, user, upTo)
+  if (batch === 'failed') return batch
+  if (batch === 'more') {
+    await ctx.scheduler.runAfter(0, internal.emails.sendDigestRest, { userId: user._id, upTo })
+  } else {
+    await ctx.db.patch(user._id, { digestRestUpTo: undefined })
+  }
+  return batch
+}
 
 /**
  * Emails a user up to `DIGEST_MAX_ITEMS` of their pending notifications

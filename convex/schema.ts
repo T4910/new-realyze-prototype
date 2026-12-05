@@ -27,6 +27,8 @@ export default defineSchema({
     conversationCount: v.number(),
     notificationSettings: v.optional(vNotificationSettings),
     lastDigestSentAt: v.optional(v.number()),
+    /** Set while a digest of more than one email is still being sent: its cutoff. */
+    digestRestUpTo: v.optional(v.number()),
     autoTopup: v.optional(
       v.object({ enabled: v.boolean(), packId: v.string(), threshold: v.number() }),
     ),
@@ -260,6 +262,7 @@ export default defineSchema({
     .index('by_user_inapp_unread', ['userId', 'showInApp', 'readAt'])
     .index('by_email', ['email'])
     .index('by_user_email', ['userId', 'email'])
+    .index('by_user_kind', ['userId', 'kind'])
     .index('by_audience_read', ['audience', 'readAt']),
 
   listingDuplicates: defineTable({

@@ -271,4 +271,24 @@ describe('change notifications', () => {
     expect(rows.filter((n) => n.kind === 'price_drop')).toHaveLength(WATCHERS)
     expect(new Set(rows.map((n) => n.userId)).size).toBe(WATCHERS)
   })
+
+  it('counts this week’s price drops however many other notifications there are', async () => {
+    const t = newTest()
+    const { userId, as } = await signedIn(t)
+    await t.run(async (ctx) => {
+      const n = (kind: 'status_change' | 'price_drop') =>
+        ctx.db.insert('notifications', {
+          userId,
+          audience: 'user',
+          kind,
+          title: kind,
+          body: '',
+          showInApp: true,
+          email: 'none',
+        })
+      for (let i = 0; i < 1_000; i++) await n('status_change')
+      await n('price_drop')
+    })
+    expect((await as.query(api.dashboard.stats, {})).priceDropsThisWeek).toBe(1)
+  })
 })

@@ -178,6 +178,10 @@ async function setStatus(ctx: MutationCtx, pair: Doc<'listingDuplicates'>, statu
     console.warn(
       `Pair ${pair._id} not confirmed: the group would exceed ${MAX_GROUP_SIZE} listings`,
     )
+    // Left open rather than stuck on an old rejection; groups stay as they are.
+    if (pair.status === 'rejected') {
+      await ctx.db.patch(pair._id, { status: 'suggested', decidedAt: undefined })
+    }
     return false
   }
   await ctx.db.patch(pair._id, {

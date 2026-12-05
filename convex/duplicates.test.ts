@@ -345,6 +345,62 @@ describe('listing groups', () => {
     expect((await groups(t, first))[0]).not.toBe((await groups(t, second))[0])
   })
 
+  it('handing an over-cap rejected pair back to confirming votes leaves it open, not rejected', async () => {
+    const t = newTest()
+    const seed = await listing(t, 'https://propertypro.ng/property/seed')
+    const half = MAX_GROUP_SIZE / 2 + 10
+    const ends = await t.run(async (ctx) => {
+      const { _id, _creationTime, ...base } = (await ctx.db.get(seed))!
+      const heads: Id<'listings'>[] = []
+      for (const prefix of ['a', 'b']) {
+        const groupId = await ctx.db.insert('listingGroups', { size: half })
+        let prev: Id<'listings'> | null = null
+        for (let i = 0; i < half; i++) {
+          const id = await ctx.db.insert('listings', {
+            ...base,
+            url: `https://x.ng/${prefix}${i}`,
+            groupId,
+          })
+          if (prev) {
+            const [a, b] = prev < id ? [prev, id] : [id, prev]
+            await ctx.db.insert('listingDuplicates', {
+              listingA: a,
+              listingB: b,
+              score: 0.9,
+              reasons: [],
+              status: 'confirmed',
+              yes: 0,
+              no: 0,
+            })
+          } else heads.push(id)
+          prev = id
+        }
+      }
+      return heads
+    })
+    const [x, y] = ends[0] < ends[1] ? [ends[0], ends[1]] : [ends[1], ends[0]]
+    const bridge = await t.run((ctx) =>
+      ctx.db.insert('listingDuplicates', {
+        listingA: x,
+        listingB: y,
+        score: 0.9,
+        reasons: [],
+        status: 'suggested',
+        yes: 0,
+        no: 0,
+      }),
+    )
+    const { userId, as: adminAs } = await signedIn(t, 'admin-cap')
+    await t.run((ctx) => ctx.db.patch(userId, { role: 'admin' }))
+    await adminAs.mutation(api.duplicates.adminDecide, { pairId: bridge, status: 'rejected' })
+    await castVotes(t, bridge, 20, 0)
+    expect(await status(t, bridge)).toBe('rejected') // the override holds
+    await adminAs.mutation(api.duplicates.adminDecide, { pairId: bridge, status: 'suggested' })
+    const after = (await t.run((ctx) => ctx.db.get(bridge)))!
+    expect(after).toMatchObject({ status: 'suggested', yes: 20 })
+    expect(after.overriddenBy ?? null).toBeNull()
+  })
+
   it('search collapses a group into one result', async () => {
     const t = newTest()
     await t.mutation(internal.siteConfigs.seedSites, {})
