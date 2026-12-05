@@ -156,6 +156,7 @@ describe('account deletion and duplicate votes', () => {
         status: 'suggested',
         yes: 3,
         no: 1,
+        countsVersion: 2,
       })
       await ctx.db.insert('duplicateVotes', { pairId: pair, userId, same: true, eligible: true })
       const { markUserDeleted } = await import('./lib/users')

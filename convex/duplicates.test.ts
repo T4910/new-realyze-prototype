@@ -65,6 +65,36 @@ async function castVotes(
   return users
 }
 
+/**
+ * `n` eligible voters on a pair saved before running counts (the first
+ * `same` said Same), with stored totals that missed most of them and a
+ * recount ready to start.
+ */
+async function bulkLegacyVotes(t: T, pairId: Id<'listingDuplicates'>, n: number, same: number) {
+  return await t.run(async (ctx) => {
+    const out: Id<'users'>[] = []
+    for (let i = 0; i < n; i++) {
+      const userId = await ctx.db.insert('users', {
+        authId: `bulk-${i}`,
+        email: `bulk-${i}@example.com`,
+        role: 'user',
+        credits: 0,
+        createdAt: Date.now() - 2 * DAY,
+        conversationCount: 1,
+      })
+      await ctx.db.insert('duplicateVotes', { pairId, userId, same: i < same, eligible: true })
+      out.push(userId)
+    }
+    await ctx.db.patch(pairId, {
+      yes: same,
+      no: 0,
+      countsVersion: undefined,
+      recount: { after: -1, yes: 0, no: 0 },
+    })
+    return out
+  })
+}
+
 const status = (t: T, pairId: Id<'listingDuplicates'>) =>
   t.run(async (ctx) => (await ctx.db.get(pairId))!.status)
 
@@ -268,34 +298,7 @@ describe('duplicate voting', () => {
     const t = newTest()
     const { pair } = await suggestedPair(t)
     const n = 2_500 // more than one recount batch
-    const ids = await t.run(async (ctx) => {
-      const out = []
-      for (let i = 0; i < n; i++) {
-        const userId = await ctx.db.insert('users', {
-          authId: `bulk-${i}`,
-          email: `bulk-${i}@example.com`,
-          role: 'user',
-          credits: 0,
-          createdAt: Date.now() - 2 * DAY,
-          conversationCount: 1,
-        })
-        // The first 1,500 said Same, the rest Different; old totals missed most.
-        await ctx.db.insert('duplicateVotes', {
-          pairId: pair._id,
-          userId,
-          same: i < 1500,
-          eligible: true,
-        })
-        out.push(userId)
-      }
-      await ctx.db.patch(pair._id, {
-        yes: 1500,
-        no: 0,
-        countsVersion: undefined,
-        recount: { after: -1, yes: 0, no: 0 },
-      })
-      return out
-    })
+    const ids = await bulkLegacyVotes(t, pair._id, n, 1500)
     vi.useFakeTimers()
     await t.mutation(internal.duplicates.recountStep, { pairId: pair._id }) // first batch only
     // While it runs: a counted vote flips, a not-yet-counted one flips, and a new one arrives.
@@ -317,6 +320,27 @@ describe('duplicate voting', () => {
       countsVersion: 2,
     })
     expect((await t.run((ctx) => ctx.db.get(pair._id)))!.recount).toBeUndefined()
+  })
+
+  it('a vote deleted with its account during a recount is not counted', async () => {
+    const t = newTest()
+    const { pair } = await suggestedPair(t)
+    const n = 2_100
+    const ids = await bulkLegacyVotes(t, pair._id, n, 1500)
+    vi.useFakeTimers()
+    await t.mutation(internal.duplicates.recountStep, { pairId: pair._id }) // counts the first 2,000
+    // A counted Same voter and a not-yet-counted Different voter delete their accounts.
+    for (const userId of [ids[0], ids[n - 1]]) {
+      await t.run((ctx) => ctx.db.patch(userId, { deletedAt: Date.now() }))
+      await t.mutation(internal.users.purgeUserData, { userId })
+    }
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
+    vi.useRealTimers()
+    expect(await t.run((ctx) => ctx.db.get(pair._id))).toMatchObject({
+      yes: 1499,
+      no: 599,
+      countsVersion: 2,
+    })
   })
 
   it('the one-off recount fixes older totals and the decisions made on them', async () => {

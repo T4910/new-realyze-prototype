@@ -232,6 +232,28 @@ function tallyOf(pair: Doc<'listingDuplicates'>) {
   }
 }
 
+/**
+ * Deletes a vote (its account is being deleted) and takes it off whichever
+ * totals counted it: the pair's, or a running recount's if it already passed
+ * the vote. A pair with exact totals is then decided again.
+ */
+export async function removeVote(ctx: MutationCtx, vote: Doc<'duplicateVotes'>) {
+  await ctx.db.delete(vote._id)
+  const pair = await ctx.db.get(vote.pairId)
+  if (!pair || !vote.eligible) return
+  const tally = tallyOf(pair)
+  tally.add(vote, -1)
+  if (!tally.totals) return
+  if (!tally.exact) {
+    await ctx.db.patch(pair._id, { recount: { ...pair.recount!, ...tally.totals } })
+    return
+  }
+  await ctx.db.patch(pair._id, tally.totals)
+  if (!pair.overriddenBy) {
+    await setStatus(ctx, pair, statusFromVotes(pair.status, tally.totals.yes, tally.totals.no))
+  }
+}
+
 /** Waiting (ineligible) votes re-checked per vote on a pair. */
 const RECHECK_BATCH = 100
 

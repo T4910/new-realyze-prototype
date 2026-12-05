@@ -2,6 +2,7 @@ import { v } from 'convex/values'
 import { internal } from './_generated/api'
 import type { Id, TableNames } from './_generated/dataModel'
 import { internalMutation, mutation, query } from './_generated/server'
+import { removeVote } from './duplicates'
 import { getViewer, requireUser } from './lib/auth'
 import { ensureUserRecord } from './lib/users'
 import { withDefaults, isValidDigestTime } from './shared/notifications'
@@ -125,21 +126,13 @@ export const purgeUserData = internalMutation({
           .take(take()),
       )
     if (take() > 0) {
-      // Remove the user's votes and keep each pair's stored tally in step.
+      // Remove the user's votes and keep each pair's totals (or running recount) in step.
       const votes = await ctx.db
         .query('duplicateVotes')
         .withIndex('by_user', (q) => q.eq('userId', userId))
         .take(take())
-      for (const vote of votes) {
-        const pair = vote.eligible ? await ctx.db.get(vote.pairId) : null
-        if (pair) {
-          await ctx.db.patch(
-            pair._id,
-            vote.same ? { yes: Math.max(0, pair.yes - 1) } : { no: Math.max(0, pair.no - 1) },
-          )
-        }
-      }
-      await drop(votes)
+      for (const vote of votes) await removeVote(ctx, vote)
+      deleted += votes.length
     }
     while (take() > 0) {
       const convo = await ctx.db
