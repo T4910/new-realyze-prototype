@@ -1,10 +1,14 @@
 import { chat, maxIterations, modelMessagesToUIMessages, toolDefinition } from '@tanstack/ai'
 import type { ModelMessage, UIMessage } from '@tanstack/ai'
 import { createAnthropicChat } from '@tanstack/ai-anthropic'
+import { createGeminiChat } from '@tanstack/ai-gemini'
+import { createOpenaiChat } from '@tanstack/ai-openai'
+import { openaiCompatibleText } from '@tanstack/ai-openai/compatible'
 import type { ConvexHttpClient } from 'convex/browser'
 import { z } from 'zod'
 import { api } from '../../convex/_generated/api'
 import type { Id } from '../../convex/_generated/dataModel'
+import type { AiProvider } from '../../convex/shared/providers'
 import { searchParamsSchema } from '../../convex/shared/searchParams'
 import { TOOL, turnResults } from '#/lib/chat/turn-results'
 
@@ -36,13 +40,57 @@ export class ChatNotConfigured extends Error {
   }
 }
 
-export function chatConfig() {
-  const apiKey = process.env.ANTHROPIC_API_KEY
-  if (!apiKey) throw new ChatNotConfigured('ANTHROPIC_API_KEY')
+export function chatSecret() {
   const secret = process.env.CHAT_SERVER_SECRET
   if (!secret) throw new ChatNotConfigured('CHAT_SERVER_SECRET')
+  return secret
+}
+
+/** Whether chat on credits (our own Anthropic key) is set up. */
+export const ourKeyConfigured = () => !!process.env.ANTHROPIC_API_KEY
+
+export function chatConfig() {
+  const secret = chatSecret()
+  const apiKey = process.env.ANTHROPIC_API_KEY
+  if (!apiKey) throw new ChatNotConfigured('ANTHROPIC_API_KEY')
   const model = (process.env.CHAT_MODEL || DEFAULT_CHAT_MODEL) as typeof DEFAULT_CHAT_MODEL
   return { apiKey, secret, model }
+}
+
+/** A user's own AI key for one turn. */
+export type UserAiKey = { provider: AiProvider; apiKey: string }
+
+/** Models used with users' own keys. */
+const USER_KEY_MODELS = {
+  anthropic: DEFAULT_CHAT_MODEL,
+  openai: 'gpt-5.5',
+  gemini: 'gemini-3.5-flash',
+  openrouter: 'openrouter/auto',
+} as const
+
+function adapterFor(key: UserAiKey | undefined) {
+  if (!key) {
+    const { apiKey, model } = chatConfig()
+    return createAnthropicChat(model, apiKey)
+  }
+  switch (key.provider) {
+    case 'anthropic':
+      return createAnthropicChat(USER_KEY_MODELS.anthropic, key.apiKey)
+    case 'openai':
+      return createOpenaiChat(USER_KEY_MODELS.openai, key.apiKey)
+    case 'gemini':
+      return createGeminiChat(USER_KEY_MODELS.gemini, key.apiKey)
+    case 'openrouter':
+      return openaiCompatibleText(USER_KEY_MODELS.openrouter, {
+        name: 'openrouter',
+        baseURL: 'https://openrouter.ai/api/v1',
+        apiKey: key.apiKey,
+        api: 'chat-completions',
+      })
+    case 'chatgpt':
+      // Sign in with ChatGPT is not available yet, so no key is ever saved for it.
+      throw new Error('ChatGPT plans are not supported yet')
+  }
 }
 
 /** Convex values can't hold Dates, undefined or `_`-prefixed keys from the wire; JSON round-trip them. */
@@ -102,8 +150,11 @@ export function runAgent(opts: {
   threadId: string
   abortController: AbortController
   callbacks: TurnCallbacks
+  /** The user's own AI key; without it the turn runs on ours. */
+  userKey?: UserAiKey
 }) {
-  const { apiKey, secret, model } = chatConfig()
+  const secret = chatSecret()
+  const adapter = adapterFor(opts.userKey)
   const save = async (ctx: { messages: ReadonlyArray<ModelMessage>; messageCount: number }) => {
     const message = assistantMessage(ctx.messages.slice(ctx.messageCount))
     if (!message) return
@@ -126,7 +177,7 @@ export function runAgent(opts: {
     })
   }
   return chat({
-    adapter: createAnthropicChat(model, apiKey),
+    adapter,
     messages: opts.messages,
     threadId: opts.threadId,
     systemPrompts: [SYSTEM_PROMPT],

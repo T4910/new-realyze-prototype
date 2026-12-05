@@ -11,7 +11,18 @@ import { ConvexError } from 'convex/values'
 import { api } from '../../../convex/_generated/api'
 import type { Id } from '../../../convex/_generated/dataModel'
 import { getToken } from '#/lib/auth-server'
-import { ChatNotConfigured, HISTORY_LIMIT, chatConfig, runAgent, toStorable } from '#/server/agent'
+import { PROVIDER_INFO } from '../../../convex/shared/providers'
+import type { ChatKey } from '../../../convex/credentials'
+import {
+  ChatNotConfigured,
+  HISTORY_LIMIT,
+  chatSecret,
+  ourKeyConfigured,
+  runAgent,
+  toStorable,
+} from '#/server/agent'
+import type { TurnCallbacks } from '#/server/agent'
+import { errorStream, withKeyFallback } from '#/server/keyFallback'
 
 export const Route = createFileRoute('/api/chat')({
   server: { handlers: { POST: ({ request }) => handleChat(request) } },
@@ -57,7 +68,7 @@ export async function handleChat(request: Request) {
   if (!token) return json(401, 'UNAUTHENTICATED', 'Sign in required')
   let secret: string
   try {
-    secret = chatConfig().secret
+    secret = chatSecret()
   } catch (error) {
     if (error instanceof ChatNotConfigured)
       return json(NOT_CONFIGURED, 'NOT_CONFIGURED', error.message)
@@ -79,6 +90,23 @@ export async function handleChat(request: Request) {
   convex.setAuth(token)
   const id = conversationId as Id<'conversations'>
 
+  // The user's own AI key answers unless they chose to continue on credits.
+  let userKey: ChatKey | null = null
+  if (params.forwardedProps.payWith !== 'credits') {
+    try {
+      userKey = await convex.action(api.credentials.chatKey, { secret })
+    } catch (error) {
+      console.error('[chat] could not read the user’s AI key:', error)
+    }
+  }
+  if (!userKey && !ourKeyConfigured()) {
+    return json(
+      NOT_CONFIGURED,
+      'NOT_CONFIGURED',
+      new ChatNotConfigured('ANTHROPIC_API_KEY').message,
+    )
+  }
+
   let turn: { messageId: Id<'messages'> }
   try {
     turn = await convex.mutation(api.chat.beginTurn, {
@@ -87,6 +115,7 @@ export async function handleChat(request: Request) {
       text: messageText(last),
       // Stored as a UI message so the chat re-hydrates the same way it streamed.
       uiMessage: toStorable(normalizeToUIMessage(last, generateMessageId)),
+      payWith: userKey ? 'user_key' : 'credits',
     })
   } catch (error) {
     return turnErrorResponse(error)
@@ -94,19 +123,65 @@ export async function handleChat(request: Request) {
 
   const abortController = new AbortController()
   request.signal.addEventListener('abort', () => abortController.abort())
-  const stream = runAgent({
+  const base = {
     convex,
     messages: params.messages.slice(-HISTORY_LIMIT),
     threadId: conversationId,
     abortController,
-    callbacks: {
-      onFinish: async (reply) => {
-        await convex.mutation(api.chat.finishTurn, { secret, conversationId: id, ...reply })
-      },
-      onError: async (error) => {
-        console.error('[chat] the model call failed:', error)
-        await convex.mutation(api.chat.refundTurn, { secret, messageId: turn.messageId })
-      },
+  }
+  const onFinish: TurnCallbacks['onFinish'] = async (reply) => {
+    await convex.mutation(api.chat.finishTurn, { secret, conversationId: id, ...reply })
+  }
+  // Refunds a charged turn; for a turn on the user's key it only hides the message.
+  const giveBack = () => convex.mutation(api.chat.refundTurn, { secret, messageId: turn.messageId })
+  const onCredits: TurnCallbacks = {
+    onFinish,
+    onError: async (error) => {
+      console.error('[chat] the model call failed:', error)
+      await giveBack()
+    },
+  }
+
+  if (!userKey)
+    return toServerSentEventsResponse(runAgent({ ...base, callbacks: onCredits }), {
+      abortController,
+    })
+
+  const key = userKey
+  const label = PROVIDER_INFO[key.provider].label
+  const ownKeyStream = runAgent({
+    ...base,
+    userKey: key,
+    // Failures are handled by `withKeyFallback` below.
+    callbacks: { onFinish, onError: async () => undefined },
+  })
+  const stream = withKeyFallback(ownKeyStream, {
+    beforeReply: async (failure) => {
+      console.error(`[chat] the user's ${label} key failed:`, failure.message)
+      const ask = async (code: string, message: string) => {
+        await giveBack()
+        return errorStream({ ...failure, code, message })
+      }
+      if (key.onFailure === 'ask' || !ourKeyConfigured()) {
+        return ask('KEY_FAILED', `Your ${label} key failed: ${failure.message ?? 'no reply'}.`)
+      }
+      try {
+        await convex.mutation(api.chat.chargeTurn, { secret, messageId: turn.messageId })
+      } catch (error) {
+        const code =
+          error instanceof ConvexError ? (error.data as { code: string }).code : 'INTERNAL'
+        return ask(
+          code === 'INSUFFICIENT_CREDITS' ? 'INSUFFICIENT_CREDITS' : 'KEY_FAILED',
+          code === 'INSUFFICIENT_CREDITS'
+            ? `Your ${label} key failed, and you don't have enough credits to continue.`
+            : `Your ${label} key failed: ${failure.message ?? 'no reply'}.`,
+        )
+      }
+      return runAgent({ ...base, callbacks: onCredits })
+    },
+    afterReply: async (failure) => {
+      console.error(`[chat] the user's ${label} key failed mid-reply:`, failure.message)
+      await giveBack()
     },
   })
   return toServerSentEventsResponse(stream, { abortController })

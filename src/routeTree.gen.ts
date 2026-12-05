@@ -18,6 +18,7 @@ import { Route as ApiChatRouteImport } from './routes/api/chat'
 import { Route as ListingsIdRouteImport } from './routes/listings/$id'
 import { Route as AppCConversationIdRouteImport } from './routes/_app/c/$conversationId'
 import { Route as AppCNewRouteImport } from './routes/_app/c/new'
+import { Route as AppConnectOpenrouterRouteImport } from './routes/_app/connect.openrouter'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 
 const IndexRoute = IndexRouteImport.update({
@@ -64,6 +65,11 @@ const AppCNewRoute = AppCNewRouteImport.update({
   path: '/c/new',
   getParentRoute: () => AppRoute,
 } as any)
+const AppConnectOpenrouterRoute = AppConnectOpenrouterRouteImport.update({
+  id: '/connect/openrouter',
+  path: '/connect/openrouter',
+  getParentRoute: () => AppRoute,
+} as any)
 const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   id: '/api/auth/$',
   path: '/api/auth/$',
@@ -79,6 +85,7 @@ export interface FileRoutesByFullPath {
   '/listings/$id': typeof ListingsIdRoute
   '/c/$conversationId': typeof AppCConversationIdRoute
   '/c/new': typeof AppCNewRoute
+  '/connect/openrouter': typeof AppConnectOpenrouterRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
 }
 export interface FileRoutesByTo {
@@ -90,6 +97,7 @@ export interface FileRoutesByTo {
   '/listings/$id': typeof ListingsIdRoute
   '/c/$conversationId': typeof AppCConversationIdRoute
   '/c/new': typeof AppCNewRoute
+  '/connect/openrouter': typeof AppConnectOpenrouterRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
 }
 export interface FileRoutesById {
@@ -103,6 +111,7 @@ export interface FileRoutesById {
   '/listings/$id': typeof ListingsIdRoute
   '/_app/c/$conversationId': typeof AppCConversationIdRoute
   '/_app/c/new': typeof AppCNewRoute
+  '/_app/connect/openrouter': typeof AppConnectOpenrouterRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
 }
 export interface FileRouteTypes {
@@ -116,6 +125,7 @@ export interface FileRouteTypes {
     | '/listings/$id'
     | '/c/$conversationId'
     | '/c/new'
+    | '/connect/openrouter'
     | '/api/auth/$'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -127,6 +137,7 @@ export interface FileRouteTypes {
     | '/listings/$id'
     | '/c/$conversationId'
     | '/c/new'
+    | '/connect/openrouter'
     | '/api/auth/$'
   id:
     | '__root__'
@@ -139,6 +150,7 @@ export interface FileRouteTypes {
     | '/listings/$id'
     | '/_app/c/$conversationId'
     | '/_app/c/new'
+    | '/_app/connect/openrouter'
     | '/api/auth/$'
   fileRoutesById: FileRoutesById
 }
@@ -216,6 +228,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppCNewRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/connect/openrouter': {
+      id: '/_app/connect/openrouter'
+      path: '/connect/openrouter'
+      fullPath: '/connect/openrouter'
+      preLoaderRoute: typeof AppConnectOpenrouterRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/api/auth/$': {
       id: '/api/auth/$'
       path: '/api/auth/$'
@@ -231,6 +250,7 @@ interface AppRouteChildren {
   AppDashboardRoute: typeof AppDashboardRoute
   AppCConversationIdRoute: typeof AppCConversationIdRoute
   AppCNewRoute: typeof AppCNewRoute
+  AppConnectOpenrouterRoute: typeof AppConnectOpenrouterRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
@@ -238,6 +258,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppDashboardRoute: AppDashboardRoute,
   AppCConversationIdRoute: AppCConversationIdRoute,
   AppCNewRoute: AppCNewRoute,
+  AppConnectOpenrouterRoute: AppConnectOpenrouterRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)

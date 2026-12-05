@@ -8,6 +8,8 @@ import { applyCredit } from '../lib/credits'
 import { utcDay } from '../lib/time'
 import { FREE_REFRESHES_PER_DAY, REFRESH_COOLDOWN_MS, REFRESH_COST } from '../shared/pricing'
 import { scrapeListingJob } from '../scraping/jobs'
+import { loadScraperKey, userScraperFor } from '../credentials'
+import type { ScrapeProvider } from '../validators'
 import type { ScrapeListingResult } from './pipeline'
 
 /**
@@ -16,6 +18,9 @@ import type { ScrapeListingResult } from './pipeline'
  *   scraped or charged and the current data stands.
  * - 20 free refreshes per user per UTC day, then 0.1 credits each (ledger kind `refresh`).
  * - A failed scrape gives back whatever the refresh used (credits or a free refresh).
+ * - With the user's own key for the site's provider, their key pays: nothing
+ *   is charged or counted, but the cooldown still applies.
+ * - Disabled sites are never refreshed.
  */
 
 /** When the listing was last read from its details page or refreshed. */
@@ -37,12 +42,17 @@ async function usageRow(ctx: MutationCtx, userId: Id<'users'>, day: string) {
 
 export type RefreshClaim =
   | { status: 'cooldown'; cooldownEndsAt: number }
+  | { status: 'site_disabled' }
   | {
       status: 'claimed'
       userId: Id<'users'>
       url: string
       day: string
       chargeId: Id<'creditLedger'> | null
+      /** Whether it used one of today's free refreshes. */
+      countedFree: boolean
+      /** Set when the user's own scraper key pays: nothing is charged or counted. */
+      keyProvider: ScrapeProvider | null
       previousRefreshedAt: number | null
     }
 
@@ -59,8 +69,27 @@ export const claim = internalMutation({
     const now = Date.now()
     const ends = cooldownEndsAt(listing)
     if (now < ends) return { status: 'cooldown', cooldownEndsAt: ends }
+    const site = await ctx.db
+      .query('siteConfigs')
+      .withIndex('by_host', (q) => q.eq('host', listing.siteHost))
+      .unique()
+    if (!site?.enabled) return { status: 'site_disabled' }
 
     const day = utcDay(now)
+    const keyProvider = await userScraperFor(ctx, user._id, listing.siteHost)
+    if (keyProvider) {
+      await ctx.db.patch(listingId, { lastRefreshedAt: now })
+      return {
+        status: 'claimed',
+        userId: user._id,
+        url: listing.url,
+        day,
+        chargeId: null,
+        countedFree: false,
+        keyProvider,
+        previousRefreshedAt: listing.lastRefreshedAt ?? null,
+      }
+    }
     const usage = await usageRow(ctx, user._id, day)
     const used = usage?.count ?? 0
     let chargeId: Id<'creditLedger'> | null = null
@@ -85,6 +114,8 @@ export const claim = internalMutation({
       url: listing.url,
       day,
       chargeId,
+      countedFree: true,
+      keyProvider: null,
       previousRefreshedAt: listing.lastRefreshedAt ?? null,
     }
   },
@@ -96,11 +127,12 @@ export const release = internalMutation({
     listingId: v.id('listings'),
     day: v.string(),
     chargeId: v.union(v.id('creditLedger'), v.null()),
+    countedFree: v.boolean(),
     previousRefreshedAt: v.union(v.number(), v.null()),
   },
-  handler: async (ctx, { listingId, day, chargeId, previousRefreshedAt }) => {
+  handler: async (ctx, { listingId, day, chargeId, countedFree, previousRefreshedAt }) => {
     const user = await requireUser(ctx)
-    const usage = await usageRow(ctx, user._id, day)
+    const usage = countedFree ? await usageRow(ctx, user._id, day) : null
     if (usage && usage.count > 0) await ctx.db.patch(usage._id, { count: usage.count - 1 })
     if (chargeId) {
       const charge = await ctx.db.get(chargeId)
@@ -121,7 +153,7 @@ export const release = internalMutation({
 
 export type RefreshResult =
   | { status: 'cooldown'; cooldownEndsAt: number }
-  | { status: 'refreshed'; changed: boolean; charged: boolean }
+  | { status: 'refreshed'; changed: boolean; charged: boolean; ownKey: boolean }
   | { status: 'removed'; charged: boolean }
   | { status: 'failed'; reason: string }
 
@@ -132,24 +164,41 @@ export const refresh = action({
       listingId,
     })
     if (claimed.status === 'cooldown') return claimed
+    if (claimed.status === 'site_disabled') {
+      return { status: 'failed', reason: 'This site is not refreshed right now.' }
+    }
+    const release = () =>
+      ctx.runMutation(internal.listings.refresh.release, {
+        listingId,
+        day: claimed.day,
+        chargeId: claimed.chargeId,
+        countedFree: claimed.countedFree,
+        previousRefreshedAt: claimed.previousRefreshedAt,
+      })
+    const userKey = claimed.keyProvider
+      ? await loadScraperKey(ctx, claimed.userId, claimed.keyProvider)
+      : undefined
+    if (claimed.keyProvider && !userKey) {
+      await release()
+      return { status: 'failed', reason: 'Your scraper key could not be read. Save it again.' }
+    }
     const charged = claimed.chargeId !== null
+    const ownKey = !!userKey
     const result: ScrapeListingResult = await scrapeListingJob(ctx, claimed.url, {
       requestedBy: claimed.userId,
+      userKey,
     })
-    if (result.ok) return { status: 'refreshed', changed: result.changed, charged }
+    if (result.ok) return { status: 'refreshed', changed: result.changed, charged, ownKey }
     // A page that is gone is a real answer: the listing is now marked removed.
     if (result.error.kind === 'not_found') return { status: 'removed', charged }
-    await ctx.runMutation(internal.listings.refresh.release, {
-      listingId,
-      day: claimed.day,
-      chargeId: claimed.chargeId,
-      previousRefreshedAt: claimed.previousRefreshedAt,
-    })
+    await release()
     return {
       status: 'failed',
       reason: result.error.configuration
         ? 'Refreshing is not available right now.'
-        : 'The site could not be reached. Nothing was charged; try again later.',
+        : ownKey
+          ? 'The site could not be reached with your scraper key. Try again later.'
+          : 'The site could not be reached. Nothing was charged; try again later.',
     }
   },
 })

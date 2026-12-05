@@ -1,3 +1,5 @@
+import { loadScraperKey, userScraperFor } from './credentials'
+import type { ScrapeProvider } from './validators'
 import { ConvexError, v } from 'convex/values'
 import { internal } from './_generated/api'
 import type { Doc, Id } from './_generated/dataModel'
@@ -206,6 +208,11 @@ export const liveSearchContext = internalQuery({
   },
 })
 
+export const userScraperForSite = internalQuery({
+  args: { userId: v.id('users'), siteHost: v.string() },
+  handler: (ctx, { userId, siteHost }) => userScraperFor(ctx, userId, siteHost),
+})
+
 export const summaries = internalQuery({
   args: { ids: v.array(v.id('listings')) },
   handler: async (ctx, { ids }) => {
@@ -265,11 +272,17 @@ export const liveSearch = action({
       }
     }
     const siteParams = { ...p, site: config.host }
+    // The user's own scraper key pays for their live searches when it fits the site.
+    const keyProvider: ScrapeProvider | null = await ctx.runQuery(
+      internal.search.userScraperForSite,
+      { userId, siteHost: config.host },
+    )
+    const userKey = keyProvider ? await loadScraperKey(ctx, userId, keyProvider) : undefined
     const result: ScrapeSearchPageResult = await scrapeSearchPageJob(
       ctx,
       buildSearchUrl(config.searchUrlTemplate, siteParams),
       siteParams,
-      { requestedBy: userId },
+      { requestedBy: userId, userKey },
     )
     if (!result.ok) {
       return {

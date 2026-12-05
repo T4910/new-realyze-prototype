@@ -6,11 +6,13 @@ import { requireUser } from './lib/auth'
 import { applyCredit } from './lib/credits'
 import { requireServerSecret } from './lib/serverSecret'
 import { MAX_MESSAGE_CHARS } from './shared/chat'
+import { isAiProvider } from './shared/providers'
 import { CHAT_MESSAGE_COST } from './shared/pricing'
 
 /**
  * A chat turn, as the `/api/chat` server route runs it:
- * 1. `beginTurn` charges the message and stores it (refused when the balance is too low).
+ * 1. `beginTurn` charges the message and stores it (refused when the balance is too low),
+ *    or, when the user's own AI key answers, stores it without a charge.
  * 2. The model runs with the agent tools.
  * 3. `finishTurn` stores the reply, or `refundTurn` gives the credits back if the model failed.
  * Steps 1 and 3 take the server secret, so a browser can't skip the charge or refund itself.
@@ -58,14 +60,35 @@ export const beginTurn = mutation({
     conversationId: v.id('conversations'),
     text: v.string(),
     uiMessage: v.any(),
+    /** `user_key`: the user's own AI key answers, so nothing is charged now. */
+    payWith: v.optional(v.union(v.literal('credits'), v.literal('user_key'))),
   },
-  handler: async (ctx, { secret, conversationId, text, uiMessage }) => {
+  handler: async (ctx, { secret, conversationId, text, uiMessage, payWith = 'credits' }) => {
     requireServerSecret(secret)
     const user = await requireUser(ctx)
     await ownConversation(ctx, user, conversationId)
     if (!text.trim()) throw new ConvexError({ code: 'BAD_REQUEST', message: 'Empty message' })
     if (text.length > MAX_MESSAGE_CHARS) {
       throw new ConvexError({ code: 'BAD_REQUEST', message: 'Message is too long' })
+    }
+    if (payWith === 'user_key') {
+      const keys = await ctx.db
+        .query('providerCredentials')
+        .withIndex('by_user_provider', (q) => q.eq('userId', user._id))
+        .collect()
+      if (!keys.some((k) => isAiProvider(k.provider))) {
+        throw new ConvexError({ code: 'BAD_REQUEST', message: 'No AI key saved' })
+      }
+      const messageId = await ctx.db.insert('messages', {
+        conversationId,
+        role: 'user',
+        uiMessage,
+        text,
+        listingIds: [],
+        paidWithKey: true,
+      })
+      await ctx.db.patch(conversationId, { updatedAt: Date.now() })
+      return { messageId, balance: user.credits }
     }
     // Throws INSUFFICIENT_CREDITS before anything is stored.
     const charge = await applyCredit(ctx, user._id, -CHAT_MESSAGE_COST, 'chat', 'Chat message')
@@ -100,15 +123,51 @@ export const finishTurn = mutation({
   },
 })
 
-/** Gives back the charge for a turn whose model call failed. Only once per message. */
+/**
+ * Charges a turn that started on the user's own key, when that key failed and
+ * the reply continues on our key. Once per message.
+ */
+export const chargeTurn = mutation({
+  args: { secret: v.string(), messageId: v.id('messages') },
+  handler: async (ctx, { secret, messageId }) => {
+    requireServerSecret(secret)
+    const user = await requireUser(ctx)
+    const message = await ctx.db.get(messageId)
+    if (!message || message.role !== 'user') {
+      throw new ConvexError({ code: 'NOT_FOUND', message: 'Message not found' })
+    }
+    await ownConversation(ctx, user, message.conversationId)
+    if (message.chargeId || !message.paidWithKey) return null
+    // The fallback reply answers this message, so it is no longer hidden.
+    // Throws INSUFFICIENT_CREDITS before anything changes.
+    const charge = await applyCredit(ctx, user._id, -CHAT_MESSAGE_COST, 'chat', 'Chat message')
+    await ctx.db.patch(messageId, {
+      chargeId: charge.ledgerId,
+      paidWithKey: false,
+      refunded: undefined,
+    })
+    return charge.balanceAfter
+  },
+})
+
+/**
+ * Gives back the charge for a turn whose model call failed, once per message.
+ * Either way the message is marked, so the chat hides it (the retry stores it again).
+ */
 export const refundTurn = mutation({
   args: { secret: v.string(), messageId: v.id('messages') },
   handler: async (ctx, { secret, messageId }) => {
     requireServerSecret(secret)
     const user = await requireUser(ctx)
     const message = await ctx.db.get(messageId)
-    if (!message || message.role !== 'user' || !message.chargeId || message.refunded) return null
+    if (!message || message.role !== 'user' || message.refunded) return null
     await ownConversation(ctx, user, message.conversationId)
+    // Paid with the user's own key: nothing to give back, but hide the unanswered message.
+    if (message.paidWithKey && !message.chargeId) {
+      await ctx.db.patch(messageId, { refunded: true })
+      return null
+    }
+    if (!message.chargeId) return null
     const charge = await ctx.db.get(message.chargeId)
     if (!charge) return null
     await ctx.db.patch(messageId, { refunded: true })

@@ -82,6 +82,8 @@ export default defineSchema({
     /** On a user message: the ledger row that paid for the turn, and whether it was refunded. */
     chargeId: v.optional(v.id('creditLedger')),
     refunded: v.optional(v.boolean()),
+    /** On a user message: the user's own AI key paid (no credits), until a fallback charged it. */
+    paidWithKey: v.optional(v.boolean()),
     searchSummary: v.optional(
       v.object({
         fromIndex: v.number(),

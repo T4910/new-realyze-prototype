@@ -409,6 +409,25 @@ Delivers:
   - When a ChatGPT plan hits its cap, the user is asked before continuing on credits.
 - The Providers tab is shown with a "coming soon" label for each provider whose environment flag is unset.
 
+How it is built:
+
+- `convex/lib/crypto.ts` encrypts with AES-256-GCM (a fresh IV per key) under `CREDENTIALS_MASTER_KEY`. The stored plaintext is JSON: the key, plus the zone for Bright Data.
+- `convex/credentials.ts`:
+  - `saveApiKey` (action) checks the key with a free provider call (`convex/lib/verifyKey.ts`), then encrypts and stores it.
+  - `list` returns only `last4`, check time and availability. A provider is "coming soon" without the master key, OpenRouter without `OPENROUTER_ENABLED=true`, and ChatGPT without `OPENAI_CHATGPT_CLIENT_ID`.
+  - OpenRouter connects through PKCE: `startOpenRouterConnect` stores the verifier in `oauthStates` and returns OpenRouter's URL; `/connect/openrouter` calls `finishOpenRouterConnect`.
+  - Sign in with ChatGPT stays "coming soon". TanStack AI's `siwc` helper only allows `127.0.0.1` redirects, so a hosted app needs OpenAI's approval first.
+- Chat (`src/routes/api/chat.ts`):
+  - The route asks `credentials.chatKey` (server secret only) for the user's AI key: the preferred one, or the first connected in `AI_PROVIDER_ORDER`. With a key, `beginTurn` stores the message with `paidWithKey` and charges nothing.
+  - `src/server/keyFallback.ts` watches the stream. If the key fails before the reply starts, `fallback_to_credits` charges the turn (`chat.chargeTurn`) and runs it on our key. `stop`, or any ChatGPT plan, ends with a `KEY_FAILED` error, and the chat offers "Continue on credits", which resends with `payWith: 'credits'`.
+  - Extraction always uses our key.
+- Scraping: `userScraperFor` returns the user's key provider when it matches the site's current provider and the site is enabled.
+  - Refresh claims then charge nothing and use no free refresh, but still start the cooldown.
+  - Re-check claims return `own_key` (never paused for credits).
+  - `liveSearch` passes the key to the job.
+  - Disabled sites are refused before any charge or fetch.
+  - Attempts are logged with `payer: 'user_key'` and no user, so the admin spend leaves them out.
+
 Acceptance:
 
 1. A test shows that encrypt → decrypt round-trips, and that no query returns `ciphertext` or `iv`.

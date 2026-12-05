@@ -6,6 +6,8 @@ import { nextCheckAt } from './favorites'
 import { applyCredit } from './lib/credits'
 import { notifyUser } from './lib/notify'
 import { scrapeListingJob } from './scraping/jobs'
+import { loadScraperKey, userScraperFor } from './credentials'
+import type { ScrapeProvider } from './validators'
 import { isListingFresh } from './shared/freshness'
 import { RECHECK_COST } from './shared/pricing'
 
@@ -58,6 +60,7 @@ export const runDue = internalAction({
 export type RecheckClaim =
   | { status: 'skipped' | 'fresh' | 'paused' }
   | { status: 'charged'; url: string; userId: Id<'users'>; chargeId: Id<'creditLedger'> }
+  | { status: 'own_key'; url: string; userId: Id<'users'>; provider: ScrapeProvider }
 
 export const claim = internalMutation({
   args: { favoriteId: v.id('favorites') },
@@ -85,6 +88,12 @@ export const claim = internalMutation({
     if (isListingFresh(listing.lastScrapedAt, now, site)) {
       await ctx.db.patch(fav._id, checked)
       return { status: 'fresh' }
+    }
+    // The user's own scraper key pays: no charge, and never paused for credits.
+    const keyProvider = await userScraperFor(ctx, user._id, listing.siteHost)
+    if (keyProvider) {
+      await ctx.db.patch(fav._id, checked)
+      return { status: 'own_key', url: listing.url, userId: user._id, provider: keyProvider }
     }
     const cost = RECHECK_COST[fav.checkFrequency]
     if (user.credits < cost) {
@@ -141,6 +150,16 @@ export const recheckListing = internalAction({
   handler: async (ctx, { favoriteIds }): Promise<void> => {
     for (const favoriteId of favoriteIds) {
       const claimed: RecheckClaim = await ctx.runMutation(internal.recheck.claim, { favoriteId })
+      if (claimed.status === 'own_key') {
+        const userKey = await loadScraperKey(ctx, claimed.userId, claimed.provider)
+        if (!userKey) continue
+        const result = await scrapeListingJob(ctx, claimed.url, {
+          requestedBy: claimed.userId,
+          userKey,
+        })
+        if (result.ok || result.error.kind === 'not_found') continue
+        return
+      }
       if (claimed.status !== 'charged') continue
       const result = await scrapeListingJob(ctx, claimed.url, { requestedBy: claimed.userId })
       // A page that is gone is a real answer (the listing is now removed).

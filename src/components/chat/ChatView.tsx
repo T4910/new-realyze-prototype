@@ -28,16 +28,34 @@ export function ChatView({
   firstMessage?: string
 }) {
   const [panel, setPanel] = useState<PanelState | null>(null)
-  const [errorStatus, setErrorStatus] = useState<number | undefined>()
+  const [failure, setFailure] = useState<ChatFailure>({})
+  // After the user's own key failed and they chose to continue on credits.
+  const [onCredits, setOnCredits] = useState(false)
+  const forwardedProps = useMemo(
+    () => (onCredits ? { conversationId, payWith: 'credits' } : { conversationId }),
+    [conversationId, onCredits],
+  )
   const { messages, sendMessage, isLoading, error, stop, reload } = useChat({
     // Never re-send automatically: every request is a charged message.
     connection: fetchServerSentEvents('/api/chat', { reconnect: { maxAttempts: 0 } }),
     threadId: conversationId,
     initialMessages,
-    forwardedProps: { conversationId },
-    // The hook's `error` doesn't keep the HTTP status, so note it here.
-    onError: (e) => setErrorStatus((e as { status?: number }).status),
+    forwardedProps,
+    // The hook's `error` keeps neither the HTTP status nor a stream error's code.
+    onError: (e) => {
+      const { status, code } = e as { status?: number; code?: string }
+      setFailure({ status, code })
+    },
+    // One message on credits; the next tries the user's key again.
+    onFinish: () => setOnCredits(false),
   })
+  // Resend once `forwardedProps` carries the switch to credits.
+  const [retryOnCredits, setRetryOnCredits] = useState(false)
+  useEffect(() => {
+    if (!retryOnCredits || !onCredits) return
+    setRetryOnCredits(false)
+    void reload()
+  }, [retryOnCredits, onCredits, reload])
 
   // Deferred a tick: React's Strict Mode mounts, unmounts and remounts, and a
   // request sent from the first mount would be aborted with it.
@@ -86,7 +104,17 @@ export function ChatView({
           <div ref={bottomRef} />
         </div>
         <div className="mx-auto w-full max-w-3xl px-4 pb-4 md:px-8">
-          {error && <ChatError status={errorStatus} onRetry={() => void reload()} />}
+          {error && (
+            <ChatError
+              failure={failure}
+              message={error.message}
+              onRetry={() => void reload()}
+              onContinueOnCredits={() => {
+                setOnCredits(true)
+                setRetryOnCredits(true)
+              }}
+            />
+          )}
           <Composer onSend={(t) => sendMessage(t)} onStop={stop} busy={isLoading} autoFocus />
           <p className="muted mt-1 text-center text-[11px]">Each message costs 0.5 credits.</p>
         </div>
@@ -189,9 +217,39 @@ function InlineCards({
   )
 }
 
-function ChatError({ status, onRetry }: { status?: number; onRetry: () => void }) {
+type ChatFailure = { status?: number; code?: string }
+
+function ChatError({
+  failure: { status, code },
+  message,
+  onRetry,
+  onContinueOnCredits,
+}: {
+  failure: ChatFailure
+  message: string
+  onRetry: () => void
+  onContinueOnCredits: () => void
+}) {
   let body: React.ReactNode
-  if (status === 402) {
+  if (code === 'KEY_FAILED') {
+    body = (
+      <>
+        {message}{' '}
+        <button type="button" className="font-bold underline" onClick={onContinueOnCredits}>
+          Continue on credits
+        </button>{' '}
+        or check the key in{' '}
+        <Link
+          to="."
+          search={(s) => ({ ...s, settings: 'providers' as const })}
+          className="font-bold underline"
+        >
+          Providers
+        </Link>
+        .
+      </>
+    )
+  } else if (status === 402 || code === 'INSUFFICIENT_CREDITS') {
     body = (
       <>
         You're out of credits.{' '}
