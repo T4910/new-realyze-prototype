@@ -166,6 +166,24 @@ describe('chat view', () => {
     expect(screen.getByText('New chat')).toBeTruthy()
   })
 
+  it('a reopened chat whose message got no reply offers to send it again', async () => {
+    server.responses.push(reply('3 flats found'))
+    const unsent = {
+      id: 'u1',
+      role: 'user',
+      parts: [{ type: 'text', content: 'Flats in Lekki' }],
+    } as UIMessage
+    render(<ChatView conversationId={conversationId} initialMessages={[unsent]} unanswered />)
+    expect(screen.getByText('Flats in Lekki')).toBeTruthy()
+    expect(server.bodies).toEqual([])
+
+    fireEvent.click(screen.getByRole('button', { name: 'Send it again' }))
+    await screen.findByText('3 flats found')
+    expect(server.bodies).toHaveLength(1)
+    expect(server.bodies[0].messages.filter((m) => m.role === 'user')).toHaveLength(1)
+    expect(screen.queryByRole('button', { name: 'Send it again' })).toBeNull()
+  })
+
   it('a network failure says so', async () => {
     vi.mocked(globalThis.fetch).mockRejectedValueOnce(new TypeError('Failed to fetch'))
     render(<ChatView conversationId={conversationId} initialMessages={[]} />)

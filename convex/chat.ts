@@ -47,6 +47,7 @@ export const createConversation = mutation({
     const id = await ctx.db.insert('conversations', {
       userId: user._id,
       title: titleFrom(firstMessage),
+      firstMessage: firstMessage.slice(0, MAX_MESSAGE_CHARS),
       updatedAt: now,
     })
     await ctx.db.patch(user._id, { conversationCount: user.conversationCount + 1 })
@@ -193,15 +194,18 @@ export const messages = query({
       .query('messages')
       .withIndex('by_conversation', (q) => q.eq('conversationId', conversationId))
       .take(500)
-    // A refunded message got no reply (the model failed); the retry stored it again.
+    // A refunded message got no reply (the model failed). Once resent, the
+    // retry stored it again, so it is hidden; the last one, never resent, shows
+    // with `unanswered` so the chat can offer to send it again.
     return rows
-      .filter((m) => !m.refunded)
+      .filter((m, i) => !m.refunded || (i === rows.length - 1 && m.role === 'user'))
       .map((m) => ({
         _id: m._id,
         role: m.role,
         uiMessage: m.uiMessage,
         listingIds: m.listingIds,
         searchSummary: m.searchSummary,
+        unanswered: !!m.refunded,
       }))
   },
 })

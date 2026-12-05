@@ -21,14 +21,19 @@ export function ChatView({
   conversationId,
   initialMessages,
   firstMessage,
+  unanswered = false,
 }: {
   conversationId: Id<'conversations'>
   initialMessages: UIMessage[]
   /** Sent once on mount: the message typed on the new-chat page. */
   firstMessage?: string
+  /** The last of `initialMessages` is the user's, and got no reply (its send failed). */
+  unanswered?: boolean
 }) {
   const [panel, setPanel] = useState<PanelState | null>(null)
   const [failure, setFailure] = useState<ChatFailure>({})
+  // Offered until the user sends anything.
+  const [offerResend, setOfferResend] = useState(unanswered)
   // After the user's own key failed and they chose to continue on credits.
   const [onCredits, setOnCredits] = useState(false)
   const forwardedProps = useMemo(
@@ -107,6 +112,24 @@ export function ChatView({
           <div ref={bottomRef} />
         </div>
         <div className="mx-auto w-full max-w-3xl px-4 pb-4 md:px-8">
+          {offerResend && !error && !isLoading && messages.at(-1)?.role === 'user' && (
+            <p
+              role="status"
+              className="mb-2 rounded-lg border border-[var(--line)] bg-[var(--panel)] px-3 py-2 text-sm"
+            >
+              This message didn't get a reply. You weren't charged.{' '}
+              <button
+                type="button"
+                className="font-bold underline"
+                onClick={() => {
+                  setOfferResend(false)
+                  void reload()
+                }}
+              >
+                Send it again
+              </button>
+            </p>
+          )}
           {error && (
             <ChatError
               failure={failure}
@@ -118,7 +141,15 @@ export function ChatView({
               }}
             />
           )}
-          <Composer onSend={(t) => sendMessage(t)} onStop={stop} busy={isLoading} autoFocus />
+          <Composer
+            onSend={(t) => {
+              setOfferResend(false)
+              return sendMessage(t)
+            }}
+            onStop={stop}
+            busy={isLoading}
+            autoFocus
+          />
           <p className="muted mt-1 text-center text-[11px]">Each message costs 0.5 credits.</p>
         </div>
       </div>

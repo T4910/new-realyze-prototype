@@ -104,7 +104,7 @@ describe('finishTurn and refundTurn', () => {
     expect(history[1].searchSummary?.liveSites).toHaveLength(1)
   })
 
-  it('refunds a failed turn once and hides its message', async () => {
+  it('refunds a failed turn once, keeping its message as unanswered', async () => {
     const { t, as, userId, conversationId } = await setup()
     const { messageId } = await as.mutation(api.chat.beginTurn, turn(conversationId))
     expect(await as.mutation(api.chat.refundTurn, { secret, messageId })).toBe(200)
@@ -116,6 +116,28 @@ describe('finishTurn and refundTurn', () => {
     ])
     const user = await t.run((ctx) => ctx.db.get(userId))
     expect(user?.credits).toBe(200)
-    expect(await as.query(api.chat.messages, { conversationId })).toHaveLength(0)
+    expect(await as.query(api.chat.messages, { conversationId })).toMatchObject([
+      { role: 'user', unanswered: true },
+    ])
+  })
+
+  it('hides a failed message once it was sent again', async () => {
+    const { as, conversationId } = await setup()
+    const { messageId } = await as.mutation(api.chat.beginTurn, turn(conversationId))
+    await as.mutation(api.chat.refundTurn, { secret, messageId })
+    await as.mutation(api.chat.beginTurn, turn(conversationId))
+    const history = await as.query(api.chat.messages, { conversationId })
+    expect(history.map((m) => m.unanswered)).toEqual([false])
+  })
+})
+
+describe('createConversation', () => {
+  it('keeps the first message in full, for a send that failed before it was saved', async () => {
+    const { as } = await setup()
+    const long = `Flats in Lekki ${'with parking '.repeat(10)}`
+    const conversationId = await as.mutation(api.chat.createConversation, { firstMessage: long })
+    const convo = await as.query(api.conversations.get, { conversationId })
+    expect(convo?.firstMessage).toBe(long)
+    expect(convo?.title.length).toBeLessThan(long.length)
   })
 })

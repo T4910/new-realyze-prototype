@@ -23,6 +23,11 @@ export const get = query({
     const user = await getViewer(ctx)
     const convo = await ctx.db.get(conversationId)
     if (!user || !convo || convo.userId !== user._id) return null
-    return { _id: convo._id, title: convo.title, updatedAt: convo.updatedAt }
+    return {
+      _id: convo._id,
+      title: convo.title,
+      firstMessage: convo.firstMessage,
+      updatedAt: convo.updatedAt,
+    }
   },
 })

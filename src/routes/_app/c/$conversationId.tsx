@@ -25,8 +25,19 @@ function ConversationLoader({ id }: { id: Id<'conversations'> }) {
   // Read once: the chat keeps its own messages from here on, live updates would reset it.
   const [first] = useState(() => pendingMessage(id))
   const [initial, setInitial] = useState<UIMessage[] | null>(null)
-  if (initial === null && history.data) {
-    setInitial(history.data.map((m) => m.uiMessage as UIMessage))
+  const [unanswered, setUnanswered] = useState(false)
+  if (initial === null && history.data && convo.data) {
+    const messages = history.data.map((m) => m.uiMessage as UIMessage)
+    // The first send failed before it was saved: show what was typed, to send again.
+    if (messages.length === 0 && !first && convo.data.firstMessage) {
+      messages.push({
+        id: `unsent-${id}`,
+        role: 'user',
+        parts: [{ type: 'text', content: convo.data.firstMessage }],
+      })
+    }
+    setInitial(messages)
+    setUnanswered(messages.length > history.data.length || history.data.at(-1)?.unanswered === true)
   }
 
   if (convo.isError || history.isError) {
@@ -43,7 +54,14 @@ function ConversationLoader({ id }: { id: Id<'conversations'> }) {
     )
   }
   if (!initial) return <Centered>Loading…</Centered>
-  return <ChatView conversationId={id} initialMessages={initial} firstMessage={first} />
+  return (
+    <ChatView
+      conversationId={id}
+      initialMessages={initial}
+      firstMessage={first}
+      unanswered={unanswered}
+    />
+  )
 }
 
 function Centered({ children }: { children: React.ReactNode }) {

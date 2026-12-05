@@ -281,7 +281,7 @@ describe('chat on the user’s own AI key', () => {
     expect(await as.query(api.chat.messages, { conversationId: convo })).toHaveLength(1)
   })
 
-  it('a failing key with stop asks the user: nothing charged, and the message is hidden for the retry', async () => {
+  it('a failing key with stop asks the user: nothing charged, and the message is kept as unanswered', async () => {
     const t = newTest()
     const { userId, as } = await signedIn(t)
     await addKey(t, userId, 'gemini', 'AIza-user')
@@ -291,13 +291,18 @@ describe('chat on the user’s own AI key', () => {
 
     const convo = await conversation(as)
     const { messageId } = await begin(as, convo, 'user_key')
-    // The chat server answers "ask": it hides the unanswered message.
+    // The chat server answers "ask": the message is marked unanswered.
     await as.mutation(api.chat.refundTurn, { secret: SECRET, messageId })
-    expect(await as.query(api.chat.messages, { conversationId: convo })).toEqual([])
+    expect(await as.query(api.chat.messages, { conversationId: convo })).toMatchObject([
+      { role: 'user', unanswered: true },
+    ])
     const credits = await t.run(async (ctx) => (await ctx.db.get(userId))!.credits)
     expect(credits).toBe(WELCOME_CREDITS)
-    // "Continue on credits" sends it again, charged.
+    // "Continue on credits" sends it again, charged, and the first copy is hidden.
     await begin(as, convo, 'credits')
+    expect(
+      (await as.query(api.chat.messages, { conversationId: convo })).map((m) => m.unanswered),
+    ).toEqual([false])
     expect(await t.run(async (ctx) => (await ctx.db.get(userId))!.credits)).toBe(
       WELCOME_CREDITS - CHAT_MESSAGE_COST,
     )

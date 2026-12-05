@@ -85,6 +85,8 @@ export default defineSchema({
   conversations: defineTable({
     userId: v.id('users'),
     title: v.string(),
+    /** What the chat was started with, shown again if it was never saved as a message (its send failed). */
+    firstMessage: v.optional(v.string()),
     updatedAt: v.number(),
   }).index('by_user_updated', ['userId', 'updatedAt']),
 
