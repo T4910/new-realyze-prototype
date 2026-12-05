@@ -2,12 +2,13 @@ import { v } from 'convex/values'
 import { internal } from './_generated/api'
 import type { Doc, Id } from './_generated/dataModel'
 import { internalMutation } from './_generated/server'
+import type { MutationCtx } from './_generated/server'
 import { appUrl, deliverEmail, escapeHtml } from './lib/email'
 import { withDefaults, isDigestDue } from './shared/notifications'
 
 /** Pending rows one digest call scans before handing on to the next call. */
 const DIGEST_SCAN_PAGE = 1000
-/** Most notifications one digest email lists; the rest go in the next one. */
+/** Most notifications one digest email lists; the rest follow in more emails straight away. */
 const DIGEST_MAX_ITEMS = 500
 
 /** The email body for one or more notifications, with links back to the app. */
@@ -72,24 +73,30 @@ export const sendDigests = internalMutation({
       if (row.audience !== 'user' || !row.userId || seen.has(row.userId)) continue
       const userId = row.userId
       seen.add(userId)
-      const items = await ctx.db
-        .query('notifications')
-        .withIndex('by_user_email', (q) => q.eq('userId', userId).eq('email', 'pending'))
-        .take(DIGEST_MAX_ITEMS)
-      if (!items.length) continue // already sent earlier in this run
       const user = await ctx.db.get(userId)
       if (!user || user.deletedAt) {
-        for (const n of items) await ctx.db.patch(n._id, { email: 'none' })
+        await dropPending(ctx, userId)
         continue
       }
       const settings = withDefaults(user.notificationSettings)
       const due =
         settings.cadence === 'instant' || isDigestDue(settings, now, user.lastDigestSentAt)
       if (!due) continue
-      const ok = await deliverEmail(ctx, { to: user.email, ...notificationEmail(items) })
-      if (!ok) return { sent } // email is down: try again next hour
-      for (const n of items) await ctx.db.patch(n._id, { email: 'sent' })
+      // Everything pending now belongs to this digest; later updates wait for the next.
+      const newest = await ctx.db
+        .query('notifications')
+        .withIndex('by_user_email', (q) => q.eq('userId', userId).eq('email', 'pending'))
+        .order('desc')
+        .first()
+      if (!newest) continue // already sent earlier in this run
+      const upTo = newest._creationTime
+      const batch = await sendBatch(ctx, user, upTo)
+      if (batch === 'failed') return { sent } // email is down: try again next hour
       if (settings.cadence !== 'instant') await ctx.db.patch(userId, { lastDigestSentAt: now })
+      // More than one email's worth: the rest of this digest follows straight away.
+      if (batch === 'more') {
+        await ctx.scheduler.runAfter(0, internal.emails.sendDigestRest, { userId, upTo })
+      }
       sent++
     }
     if (!page.isDone) {
@@ -101,3 +108,53 @@ export const sendDigests = internalMutation({
     return { sent }
   },
 })
+
+/**
+ * The rest of a digest that had more than `DIGEST_MAX_ITEMS` updates: sends the
+ * user's pending notifications from before the digest, one email per batch.
+ */
+export const sendDigestRest = internalMutation({
+  args: { userId: v.id('users'), upTo: v.number() },
+  handler: async (ctx, { userId, upTo }) => {
+    const user = await ctx.db.get(userId)
+    if (!user || user.deletedAt) return
+    const batch = await sendBatch(ctx, user, upTo)
+    // On a delivery failure the rows stay pending for the next hourly run.
+    if (batch === 'more') {
+      await ctx.scheduler.runAfter(0, internal.emails.sendDigestRest, { userId, upTo })
+    }
+  },
+})
+
+/**
+ * Emails a user up to `DIGEST_MAX_ITEMS` of their pending notifications
+ * created up to `upTo`, oldest first, and marks them sent. Says whether more
+ * are left.
+ */
+async function sendBatch(
+  ctx: MutationCtx,
+  user: Doc<'users'>,
+  upTo: number,
+): Promise<'none' | 'done' | 'more' | 'failed'> {
+  const items = await ctx.db
+    .query('notifications')
+    .withIndex('by_user_email', (q) =>
+      q.eq('userId', user._id).eq('email', 'pending').lte('_creationTime', upTo),
+    )
+    .take(DIGEST_MAX_ITEMS + 1)
+  if (!items.length) return 'none'
+  const batch = items.slice(0, DIGEST_MAX_ITEMS)
+  const ok = await deliverEmail(ctx, { to: user.email, ...notificationEmail(batch) })
+  if (!ok) return 'failed'
+  for (const n of batch) await ctx.db.patch(n._id, { email: 'sent' })
+  return items.length > DIGEST_MAX_ITEMS ? 'more' : 'done'
+}
+
+/** A deleted account's pending emails will never go: mark them so. */
+async function dropPending(ctx: MutationCtx, userId: Id<'users'>) {
+  const rows = await ctx.db
+    .query('notifications')
+    .withIndex('by_user_email', (q) => q.eq('userId', userId).eq('email', 'pending'))
+    .take(DIGEST_MAX_ITEMS)
+  for (const n of rows) await ctx.db.patch(n._id, { email: 'none' })
+}

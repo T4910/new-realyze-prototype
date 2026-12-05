@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vite-plus/test'
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { api, internal } from './_generated/api'
 import type { Id } from './_generated/dataModel'
 import { applyCredit } from './lib/credits'
@@ -8,6 +8,10 @@ import { newTest, signedIn } from './test.setup'
 import type { LedgerKind } from './validators'
 
 type T = ReturnType<typeof newTest>
+
+afterEach(() => {
+  vi.useRealTimers()
+})
 
 const apply = (t: T, userId: Id<'users'>, delta: number, kind: LedgerKind, refId?: string) =>
   t.run((ctx) => applyCredit(ctx, userId, delta, kind, `${kind} ${delta}`, refId))
@@ -116,6 +120,23 @@ describe('Credits & usage', () => {
     expect((await as.query(api.credits.summary, {})).usedThisMonth).toBe(0)
     await t.mutation(internal.credits.rebuildDailySpend, { userId })
     expect(await as.query(api.credits.summary, {})).toEqual(before)
+  })
+
+  it('a charge made while the rebuild is running counts once', async () => {
+    vi.useFakeTimers()
+    const t = newTest()
+    const { userId, as } = await signedIn(t)
+    const n = 1_500 // more than one rebuild page
+    await t.run(async (ctx) => {
+      await ctx.db.patch(userId, { credits: 1_000_000 })
+      for (let i = 0; i < n; i++) await applyCredit(ctx, userId, -1, 'chat', 'Chat')
+    })
+    vi.advanceTimersByTime(1000)
+    await t.mutation(internal.credits.rebuildDailySpend, { userId }) // first page only
+    vi.advanceTimersByTime(1000)
+    await apply(t, userId, -1, 'chat') // between pages
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
+    expect((await as.query(api.credits.summary, {})).usedThisMonth).toBe(n + 1)
   })
 
   it('pages the activity log newest first and filters by kind', async () => {

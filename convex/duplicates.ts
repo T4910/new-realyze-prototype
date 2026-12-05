@@ -168,8 +168,18 @@ async function tally(ctx: MutationCtx, pairId: Id<'listingDuplicates'>) {
   return { yes, no }
 }
 
+/**
+ * Moves a pair to `status` and regroups. Returns false, changing nothing,
+ * when confirming it would join groups into one over `MAX_GROUP_SIZE`.
+ */
 async function setStatus(ctx: MutationCtx, pair: Doc<'listingDuplicates'>, status: PairStatus) {
-  if (status === pair.status) return
+  if (status === pair.status) return true
+  if (status === 'confirmed' && !(await fitsOneGroup(ctx, pair))) {
+    console.warn(
+      `Pair ${pair._id} not confirmed: the group would exceed ${MAX_GROUP_SIZE} listings`,
+    )
+    return false
+  }
   await ctx.db.patch(pair._id, {
     status,
     decidedAt: status === 'suggested' ? undefined : Date.now(),
@@ -178,6 +188,16 @@ async function setStatus(ctx: MutationCtx, pair: Doc<'listingDuplicates'>, statu
   if (status === 'confirmed' || pair.status === 'confirmed') {
     await rebuildGroups(ctx, [pair.listingA, pair.listingB])
   }
+  return true
+}
+
+/** Whether confirming a pair keeps the group it makes within `MAX_GROUP_SIZE`. */
+async function fitsOneGroup(ctx: QueryCtx, pair: Doc<'listingDuplicates'>) {
+  const a = await component(ctx, pair.listingA)
+  if (!a.complete) return false
+  if (a.ids.includes(pair.listingB)) return true
+  const b = await component(ctx, pair.listingB)
+  return b.complete && a.ids.length + b.ids.length <= MAX_GROUP_SIZE
 }
 
 /**
@@ -221,6 +241,12 @@ export const adminDecide = mutation({
       await setStatus(ctx, pair, statusFromVotes('suggested', pair.yes, pair.no))
       return
     }
+    if (status === 'confirmed' && pair.status !== 'confirmed' && !(await fitsOneGroup(ctx, pair))) {
+      throw new ConvexError({
+        code: 'GROUP_TOO_LARGE',
+        message: `Confirming this pair would make a group of more than ${MAX_GROUP_SIZE} listings`,
+      })
+    }
     await ctx.db.patch(pairId, { overriddenBy: admin._id })
     await setStatus(ctx, pair, status)
   },
@@ -241,24 +267,22 @@ async function confirmedNeighbours(ctx: QueryCtx, id: Id<'listings'>) {
   return [...asA.map((p) => p.listingB), ...asB.map((p) => p.listingA)]
 }
 
-/** The listings connected to `start` through confirmed pairs, itself included, up to `MAX_GROUP_SIZE`. */
+/**
+ * The listings connected to `start` through confirmed pairs, itself included.
+ * `complete` is false when the walk passed `MAX_GROUP_SIZE` and stopped.
+ */
 async function component(ctx: QueryCtx, start: Id<'listings'>) {
   const seen = new Set<Id<'listings'>>([start])
   const queue = [start]
   while (queue.length) {
     for (const next of await confirmedNeighbours(ctx, queue.shift()!)) {
       if (seen.has(next)) continue
-      if (seen.size >= MAX_GROUP_SIZE) {
-        console.warn(
-          `Duplicate group around ${start} reached ${MAX_GROUP_SIZE} listings; not walked further`,
-        )
-        return [...seen]
-      }
+      if (seen.size >= MAX_GROUP_SIZE) return { ids: [...seen], complete: false }
       seen.add(next)
       queue.push(next)
     }
   }
-  return [...seen]
+  return { ids: [...seen], complete: true }
 }
 
 /**
@@ -273,7 +297,11 @@ export async function rebuildGroups(ctx: MutationCtx, seeds: Id<'listings'>[]) {
   const claimed = new Set<Id<'listingGroups'>>()
   for (const seed of seeds) {
     if (done.has(seed)) continue
-    const ids = await component(ctx, seed)
+    const { ids, complete } = await component(ctx, seed)
+    // `setStatus` refuses merges past the cap, so this means the data is off:
+    // fail the whole change rather than save half a group.
+    if (!complete)
+      throw new Error(`Duplicate group around ${seed} is over ${MAX_GROUP_SIZE} listings`)
     ids.forEach((id) => done.add(id))
     const members = (await Promise.all(ids.map((id) => ctx.db.get(id)))).filter(
       (m): m is Doc<'listings'> => m !== null,
@@ -320,18 +348,20 @@ export const forListing = query({
   args: { listingId: v.id('listings') },
   handler: async (ctx, { listingId }) => {
     const viewer = await getViewer(ctx)
-    const [asA, asB] = await Promise.all([
-      ctx.db
-        .query('listingDuplicates')
-        .withIndex('by_listingA_status', (q) => q.eq('listingA', listingId))
-        .take(50),
-      ctx.db
-        .query('listingDuplicates')
-        .withIndex('by_listingB_status', (q) => q.eq('listingB', listingId))
-        .take(50),
-    ])
-    const pairs = [...asA, ...asB]
-      .filter((p) => p.status !== 'rejected')
+    // Each open status read on its own, so rejected pairs never use up the limit.
+    const side = (status: 'suggested' | 'confirmed') =>
+      Promise.all([
+        ctx.db
+          .query('listingDuplicates')
+          .withIndex('by_listingA_status', (q) => q.eq('listingA', listingId).eq('status', status))
+          .take(50),
+        ctx.db
+          .query('listingDuplicates')
+          .withIndex('by_listingB_status', (q) => q.eq('listingB', listingId).eq('status', status))
+          .take(50),
+      ])
+    const pairs = (await Promise.all([side('confirmed'), side('suggested')]))
+      .flat(2)
       .sort((x, y) => y.score - x.score)
       .slice(0, 10)
     const out = []

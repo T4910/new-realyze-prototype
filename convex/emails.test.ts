@@ -187,4 +187,16 @@ describe('digest paging', () => {
     )
     expect(dailyRows.map((n) => n.email)).toEqual(['sent', 'sent'])
   })
+
+  it('a digest with more updates than one email holds sends the rest straight away', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(MONDAY_8AM_LOCAL)
+    const t = newTest()
+    const userId = await userWith(t, { cadence: 'daily', hour: 8, timezoneOffsetMinutes: 60 })
+    await pending(t, userId, 501)
+    await t.mutation(internal.emails.sendDigests, {})
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
+    expect(sent).toHaveLength(2)
+    expect((await emailStates(t)).filter((e) => e === 'pending')).toEqual([])
+  })
 })

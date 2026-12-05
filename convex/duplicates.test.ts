@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test'
 import { api, internal } from './_generated/api'
 import type { Id } from './_generated/dataModel'
-import { statusFromVotes } from './duplicates'
+import { MAX_GROUP_SIZE, statusFromVotes } from './duplicates'
 import { listingData } from './listings/fixtures'
 import type { ExtractedListing } from './shared/listing'
 import { newTest, signedIn } from './test.setup'
@@ -287,6 +287,64 @@ describe('listing groups', () => {
     expect(new Set([ga, gb, gc]).size).toBe(1)
   })
 
+  it('refuses to confirm a pair that would make a group over the cap, changing nothing', async () => {
+    const t = newTest()
+    const seed = await listing(t, 'https://propertypro.ng/property/seed')
+    const half = MAX_GROUP_SIZE / 2 + 10
+    // Two valid groups of `half` listings, each a chain of confirmed pairs.
+    const [first, second] = await t.run(async (ctx) => {
+      const { _id, _creationTime, ...base } = (await ctx.db.get(seed))!
+      const chain = async (prefix: string) => {
+        const groupId = await ctx.db.insert('listingGroups', { size: half })
+        const ids: Id<'listings'>[] = []
+        for (let i = 0; i < half; i++) {
+          ids.push(
+            await ctx.db.insert('listings', {
+              ...base,
+              url: `https://x.ng/${prefix}${i}`,
+              groupId,
+            }),
+          )
+        }
+        for (let i = 1; i < half; i++) {
+          const [a, b] = ids[i - 1] < ids[i] ? [ids[i - 1], ids[i]] : [ids[i], ids[i - 1]]
+          await ctx.db.insert('listingDuplicates', {
+            listingA: a,
+            listingB: b,
+            score: 0.9,
+            reasons: [],
+            status: 'confirmed',
+            yes: 0,
+            no: 0,
+          })
+        }
+        return ids
+      }
+      return [await chain('a'), await chain('b')]
+    })
+    const [x, y] = first[0] < second[0] ? [first[0], second[0]] : [second[0], first[0]]
+    const bridge = await t.run((ctx) =>
+      ctx.db.insert('listingDuplicates', {
+        listingA: x,
+        listingB: y,
+        score: 0.9,
+        reasons: [],
+        status: 'suggested',
+        yes: 0,
+        no: 0,
+      }),
+    )
+    const { userId, as } = await signedIn(t, 'admin-cap')
+    await t.run((ctx) => ctx.db.patch(userId, { role: 'admin' }))
+    await expect(
+      as.mutation(api.duplicates.adminDecide, { pairId: bridge, status: 'confirmed' }),
+    ).rejects.toThrow(/more than/)
+    expect(await status(t, bridge)).toBe('suggested')
+    expect(new Set(await groups(t, first)).size).toBe(1)
+    expect(new Set(await groups(t, second)).size).toBe(1)
+    expect((await groups(t, first))[0]).not.toBe((await groups(t, second))[0])
+  })
+
   it('search collapses a group into one result', async () => {
     const t = newTest()
     await t.mutation(internal.siteConfigs.seedSites, {})
@@ -301,5 +359,31 @@ describe('listing groups', () => {
     expect(res.listingIds).toHaveLength(1)
     const [card] = await t.query(api.listings.queries.cards, { ids: res.listingIds })
     expect(card.sources).toBe(2)
+  })
+})
+
+describe('possible duplicates on the listing page', () => {
+  it('rejected pairs never hide an open suggestion', async () => {
+    const t = newTest()
+    const { a, b, pair } = await suggestedPair(t)
+    const target = a < b ? a : b // the listing that is `listingA` in its pairs
+    await t.run(async (ctx) => {
+      const { _id, _creationTime, ...base } = (await ctx.db.get(target))!
+      for (let i = 0; i < 60; i++) {
+        const other = await ctx.db.insert('listings', { ...base, url: `https://r.ng/${i}` })
+        const [x, y] = target < other ? [target, other] : [other, target]
+        await ctx.db.insert('listingDuplicates', {
+          listingA: x,
+          listingB: y,
+          score: 0.95,
+          reasons: [],
+          status: 'rejected',
+          yes: 0,
+          no: 0,
+        })
+      }
+    })
+    const shown = await t.query(api.duplicates.forListing, { listingId: target })
+    expect(shown.pairs.map((p) => p.pairId)).toEqual([pair._id])
   })
 })

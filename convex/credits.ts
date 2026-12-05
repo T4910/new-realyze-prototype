@@ -60,21 +60,35 @@ export const summary = query({
 /**
  * Rebuilds a user's `dailySpend` from their ledger, for data written before
  * the table existed. Run once per user; it pages through the ledger.
+ *
+ * The first call clears the totals and fixes a cutoff. Pages only add ledger
+ * rows from before it; anything later was already added by `applyCredit`
+ * after the clear, so charges made while the rebuild runs count once.
  */
 export const rebuildDailySpend = internalMutation({
-  args: { userId: v.id('users'), cursor: v.optional(v.union(v.string(), v.null())) },
-  handler: async (ctx, { userId, cursor }) => {
-    if (!cursor) {
+  args: {
+    userId: v.id('users'),
+    cursor: v.optional(v.union(v.string(), v.null())),
+    cutoff: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const { userId } = args
+    let { cutoff, cursor } = args
+    if (!cursor || cutoff === undefined) {
+      // A fresh start (also for a continuation without a cutoff: start over).
+      cursor = null
       const old = await ctx.db
         .query('dailySpend')
         .withIndex('by_user_day_kind', (q) => q.eq('userId', userId))
         .collect()
       for (const row of old) await ctx.db.delete(row._id)
+      cutoff = Date.now()
     }
+    const before = cutoff
     const page = await ctx.db
       .query('creditLedger')
-      .withIndex('by_user', (q) => q.eq('userId', userId))
-      .paginate({ cursor: cursor ?? null, numItems: REBUILD_BATCH })
+      .withIndex('by_user', (q) => q.eq('userId', userId).lte('_creationTime', before))
+      .paginate({ cursor, numItems: REBUILD_BATCH })
     for (const row of page.page) {
       const kind = isSpendKind(row.kind)
         ? row.kind
@@ -87,6 +101,7 @@ export const rebuildDailySpend = internalMutation({
       await ctx.scheduler.runAfter(0, internal.credits.rebuildDailySpend, {
         userId,
         cursor: page.continueCursor,
+        cutoff,
       })
     }
   },
