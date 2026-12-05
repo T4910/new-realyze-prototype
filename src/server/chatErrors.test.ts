@@ -30,7 +30,7 @@ describe('messages', () => {
   it("our key's billing problem never reads like the user's credits", () => {
     const { code, message } = ourKeyError(anthropicBroke)
     expect(code).toBe('SERVICE_UNAVAILABLE')
-    expect(message).toContain('adding your own AI key')
+    expect(message).toContain("Our AI provider isn't working")
     expect(message).not.toMatch(/credit balance|Anthropic/i)
   })
 

@@ -303,8 +303,8 @@ function ChatError({
     // Our AI provider is down; the user's own key still works.
     body = (
       <>
-        {message} <AddOwnKey>Add your own AI key</AddOwnKey> or <TryAgain onRetry={onRetry} lower />
-        .
+        {message} Keep chatting by <AddOwnKey>adding your own AI key</AddOwnKey>, or{' '}
+        <TryAgain onRetry={onRetry} lower /> later.
       </>
     )
   } else if (code && SERVER_EXPLAINED.has(code)) {

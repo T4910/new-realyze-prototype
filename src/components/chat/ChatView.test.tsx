@@ -11,7 +11,14 @@ import type { UIMessage } from '@tanstack/ai-react'
 import type { Id } from '../../../convex/_generated/dataModel'
 
 vi.mock('@tanstack/react-router', () => ({
-  Link: ({ children }: { children: React.ReactNode }) => <a href="/">{children}</a>,
+  // The href shows which settings tab a link opens.
+  Link: ({
+    children,
+    search,
+  }: {
+    children: React.ReactNode
+    search?: (s: object) => { settings?: string }
+  }) => <a href={`?settings=${search?.({}).settings ?? ''}`}>{children}</a>,
 }))
 vi.mock('streamdown', () => ({
   Streamdown: ({ children }: { children: string }) => <div>{children}</div>,
@@ -133,7 +140,11 @@ describe('chat view', () => {
     send('Flats in Lekki')
     const alert = await screen.findByRole('alert')
     expect(alert.textContent).toContain("Our AI provider isn't working right now.")
-    expect(screen.getByText('Add your own AI key')).toBeTruthy()
+    const link = screen.getByText('adding your own AI key')
+    expect(link.getAttribute('href')).toBe('?settings=providers')
+    expect(alert.textContent).toContain(
+      'Keep chatting by adding your own AI key, or try again later.',
+    )
     expect(screen.getByRole('button', { name: 'try again' })).toBeTruthy()
   })
 

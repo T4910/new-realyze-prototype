@@ -71,7 +71,7 @@ export function ourKeyError(failure: ModelFailure): { code: ChatErrorCode; messa
     case 'busy':
       return {
         code: 'SERVICE_UNAVAILABLE',
-        message: `Our AI provider isn't working right now. ${NOT_CHARGED} You can keep chatting by adding your own AI key, or try again later.`,
+        message: `Our AI provider isn't working right now. ${NOT_CHARGED}`,
       }
     case 'too_long':
       return {
