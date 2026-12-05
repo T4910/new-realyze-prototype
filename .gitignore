@@ -18,3 +18,5 @@ todos.json
 
 # Real URLs for the provider trial (copy of the example)
 /scripts/trial-urls.json
+.vercel
+.output

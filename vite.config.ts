@@ -2,6 +2,7 @@ import { defineConfig, lazyPlugins } from 'vite-plus'
 import { devtools } from '@tanstack/devtools-vite'
 
 import { tanstackStart } from '@tanstack/react-start/plugin/vite'
+import { nitro } from 'nitro/vite'
 
 import viteReact from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
@@ -58,6 +59,8 @@ const config = defineConfig({
     devtools({ consolePiping: { enabled: false } }),
     tailwindcss(),
     tanstackStart(),
+    // Server build for hosting; picks the Vercel preset when built on Vercel.
+    nitro(),
     viteReact(),
   ]),
 })
