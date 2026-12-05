@@ -112,3 +112,10 @@ export const vSearchParams = v.object({
   maxPrice: v.optional(v.number()),
   currency: v.optional(v.string()),
 })
+
+/** A duplicate pair's status. */
+export const vPairStatus = v.union(
+  v.literal('suggested'),
+  v.literal('confirmed'),
+  v.literal('rejected'),
+)

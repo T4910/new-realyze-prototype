@@ -8,6 +8,7 @@ import {
   vListingStatus,
   vNotificationKind,
   vNotificationSettings,
+  vPairStatus,
   vPrice,
   vScrapeProvider,
   vSearchParams,
@@ -271,7 +272,7 @@ export default defineSchema({
     listingB: v.id('listings'),
     score: v.number(),
     reasons: v.array(v.string()),
-    status: v.union(v.literal('suggested'), v.literal('confirmed'), v.literal('rejected')),
+    status: vPairStatus,
     yes: v.number(),
     no: v.number(),
     decidedAt: v.optional(v.number()),
@@ -287,8 +288,11 @@ export default defineSchema({
      * these, not `yes`/`no`, and the status waits for the result.
      */
     recount: v.optional(v.object({ after: v.number(), yes: v.number(), no: v.number() })),
-    /** A vote was removed and the status not yet decided from the new totals (`redecide` will). */
-    needsDecision: v.optional(v.boolean()),
+    /**
+     * Votes were removed and the status they reached not yet applied
+     * (`redecide` will). Each removal advances it from the last.
+     */
+    pendingStatus: v.optional(vPairStatus),
   })
     .index('by_pair', ['listingA', 'listingB'])
     .index('by_listingA_status', ['listingA', 'status'])

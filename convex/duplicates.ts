@@ -249,21 +249,24 @@ export async function removeVote(ctx: MutationCtx, vote: Doc<'duplicateVotes'>) 
     return
   }
   // Deciding can rebuild a whole group: in its own transaction, so a batch of
-  // deleted votes never adds up several rebuilds. Until then `needsDecision`
-  // tells a vote to apply this decision before its own.
-  await ctx.db.patch(pair._id, { ...tally.totals, needsDecision: true })
+  // deleted votes never adds up several rebuilds. Until then `pendingStatus`
+  // holds the status the votes have reached, advanced by each removal, and a
+  // vote starts from it rather than from `status`.
+  const owed = statusFromVotes(pair.pendingStatus ?? pair.status, tally.totals.yes, tally.totals.no)
+  await ctx.db.patch(pair._id, { ...tally.totals, pendingStatus: owed })
   await ctx.scheduler.runAfter(0, internal.duplicates.redecide, { pairId: pair._id })
 }
 
-/** Decides a pair's status again from its current exact totals (after a vote was removed). */
+/** Applies the status a pair's votes reached while votes were removed. */
 export const redecide = internalMutation({
   args: { pairId: v.id('listingDuplicates') },
   handler: async (ctx, { pairId }) => {
     const pair = await ctx.db.get(pairId)
-    if (!pair?.needsDecision) return // a vote or an admin decided it since
-    await ctx.db.patch(pairId, { needsDecision: undefined })
+    const owed = pair?.pendingStatus
+    if (!pair || !owed) return // a vote, an admin or an earlier call applied it
+    await ctx.db.patch(pairId, { pendingStatus: undefined })
     if (pair.overriddenBy || pair.countsVersion !== COUNTS_VERSION) return
-    await setStatus(ctx, pair, statusFromVotes(pair.status, pair.yes, pair.no))
+    await setStatus(ctx, pair, owed)
   },
 })
 
@@ -382,11 +385,9 @@ export const vote = mutation({
     const totals = await countVote(ctx, pair, user._id, same, eligible)
     // An admin's decision stands until an admin clears it; a recount decides when it ends.
     if (totals && !pair.overriddenBy) {
-      // A decision still owed for a removed vote comes first, from the totals before this one.
-      const before = pair.needsDecision
-        ? statusFromVotes(pair.status, pair.yes, pair.no)
-        : pair.status
-      if (pair.needsDecision) await ctx.db.patch(pairId, { needsDecision: undefined })
+      // A status still owed for removed votes is where this vote starts from.
+      const before = pair.pendingStatus ?? pair.status
+      if (pair.pendingStatus) await ctx.db.patch(pairId, { pendingStatus: undefined })
       await setStatus(ctx, pair, statusFromVotes(before, totals.yes, totals.no))
     }
     return { eligible }
@@ -405,7 +406,7 @@ export const adminDecide = mutation({
     if (!pair) throw new ConvexError({ code: 'NOT_FOUND', message: 'Pair not found' })
     if (status === 'suggested') {
       // Handed back, the votes decide afresh, so no decision is owed.
-      await ctx.db.patch(pairId, { overriddenBy: undefined, needsDecision: undefined })
+      await ctx.db.patch(pairId, { overriddenBy: undefined, pendingStatus: undefined })
       if (pair.countsVersion !== COUNTS_VERSION) {
         // Older totals may be short: reopen it and let the recount decide.
         await setStatus(ctx, pair, 'suggested')
@@ -421,7 +422,7 @@ export const adminDecide = mutation({
         message: `Confirming this pair would make a group of more than ${MAX_GROUP_SIZE} listings`,
       })
     }
-    await ctx.db.patch(pairId, { overriddenBy: admin._id, needsDecision: undefined })
+    await ctx.db.patch(pairId, { overriddenBy: admin._id, pendingStatus: undefined })
     await setStatus(ctx, pair, status)
   },
 })

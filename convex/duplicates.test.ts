@@ -440,6 +440,34 @@ describe('duplicate voting', () => {
     })
   })
 
+  it('two account deletions before the re-decision keep the reopening the first owed', async () => {
+    const t = newTest()
+    const { pair } = await suggestedPair(t)
+    const [leaveSame, leaveDifferent] = await Promise.all(
+      ['same', 'diff'].map((id) =>
+        t.mutation(internal.users.ensureUser, { authId: id, email: `${id}@x.com` }),
+      ),
+    )
+    await t.run(async (ctx) => {
+      await ctx.db.patch(pair._id, { status: 'confirmed', yes: 12, no: 8, countsVersion: 2 })
+      for (const [userId, same] of [
+        [leaveSame, true],
+        [leaveDifferent, false],
+      ] as const) {
+        await ctx.db.insert('duplicateVotes', { pairId: pair._id, userId, same, eligible: true })
+        await ctx.db.patch(userId, { deletedAt: Date.now() })
+      }
+    })
+    vi.useFakeTimers()
+    await t.mutation(internal.users.purgeUserData, { userId: leaveSame }) // 11 to 8: must reopen
+    await t.mutation(internal.users.purgeUserData, { userId: leaveDifferent }) // 11 to 7: too few to decide
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
+    vi.useRealTimers()
+    const after = await t.run((ctx) => ctx.db.get(pair._id))
+    expect(after).toMatchObject({ status: 'suggested', yes: 11, no: 7 })
+    expect(after!.pendingStatus ?? null).toBeNull()
+  })
+
   it('the one-off recount fixes older totals and the decisions made on them', async () => {
     vi.useFakeTimers()
     const t = newTest()
