@@ -4,6 +4,7 @@ import type { Id } from './_generated/dataModel'
 import { listingData } from './listings/fixtures'
 import { RECHECK_COST, WELCOME_CREDITS } from './shared/pricing'
 import type { CheckFrequency } from './shared/pricing'
+import { WATCHER_BATCH } from './lib/notify'
 import { newTest, signedIn } from './test.setup'
 
 vi.mock('./listings/extract', async (importOriginal) => {
@@ -222,5 +223,52 @@ describe('change notifications', () => {
     // Default settings: sold/let is emailed (daily digest) and shown in the app.
     expect(rows[0]).toMatchObject({ kind: 'status_change', showInApp: true, email: 'pending' })
     expect((await as.query(api.dashboard.stats, {})).gone).toBe(1)
+  })
+
+  it('a taken-down listing shows in the app but is not emailed by default', async () => {
+    const { t, listingId } = await setup()
+    await watcher(t, listingId)
+    await t.mutation(internal.listings.store.saveDetail, {
+      url: URL_1,
+      data: listingData({ status: 'removed' }),
+    })
+    const rows = await t.run((ctx) => ctx.db.query('notifications').collect())
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ kind: 'removed', showInApp: true, email: 'none' })
+  })
+
+  it('notifies every watcher of a listing with more than one batch of them', async () => {
+    const { t, listingId } = await setup()
+    const WATCHERS = WATCHER_BATCH * 2 + 5
+    await t.run(async (ctx) => {
+      for (let i = 0; i < WATCHERS; i++) {
+        const userId = await ctx.db.insert('users', {
+          authId: `bulk-${i}`,
+          email: `bulk-${i}@example.com`,
+          role: 'user',
+          credits: 0,
+          createdAt: 0,
+          conversationCount: 0,
+        })
+        await ctx.db.insert('favorites', {
+          userId,
+          listingId,
+          checkFrequency: '24h',
+          paused: false,
+          createdAt: 0,
+        })
+      }
+    })
+    vi.useFakeTimers()
+    const price = listingData().price
+    await t.mutation(internal.listings.store.saveDetail, {
+      url: URL_1,
+      data: listingData({ price: { ...price, amount: price.amount! - 1_000_000 } }),
+    })
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
+    vi.useRealTimers()
+    const rows = await t.run((ctx) => ctx.db.query('notifications').collect())
+    expect(rows.filter((n) => n.kind === 'price_drop')).toHaveLength(WATCHERS)
+    expect(new Set(rows.map((n) => n.userId)).size).toBe(WATCHERS)
   })
 })

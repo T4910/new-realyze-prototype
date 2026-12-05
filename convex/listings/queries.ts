@@ -157,6 +157,11 @@ export const page = query({
     )
       .reverse()
       .map((s) => ({ at: s.at, price: s.price, status: s.status }))
+    // The very first snapshot, which the history above drops once it is long.
+    const first = await ctx.db
+      .query('listingSnapshots')
+      .withIndex('by_listing', (q) => q.eq('listingId', id))
+      .first()
     const members = l.groupId
       ? await ctx.db
           .query('listings')
@@ -179,6 +184,7 @@ export const page = query({
       listing,
       ttls: await ttlsOf(l.siteHost),
       history,
+      firstPrice: first?.price ?? null,
       sources,
       cooldownEndsAt: cooldownEndsAt(l),
     }

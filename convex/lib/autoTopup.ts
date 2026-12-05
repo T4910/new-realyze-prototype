@@ -23,22 +23,15 @@ export async function maybeScheduleAutoTopup(
   if (balanceAfter >= auto.threshold) return false
   const pack = findPack(auto.packId)
   if (!pack) return false
-  const recent = await ctx.db
+  // The newest pending auto top-up, however many other payments came after it.
+  const inFlight = await ctx.db
     .query('payments')
-    .withIndex('by_user', (q) => q.eq('userId', user._id))
-    .order('desc')
-    .take(5)
-  const now = Date.now()
-  if (
-    recent.some(
-      (p) =>
-        p.kind === 'auto_topup' &&
-        p.status === 'pending' &&
-        now - p._creationTime < AUTO_TOPUP_GUARD_MS,
+    .withIndex('by_user_kind_status', (q) =>
+      q.eq('userId', user._id).eq('kind', 'auto_topup').eq('status', 'pending'),
     )
-  ) {
-    return false
-  }
+    .order('desc')
+    .first()
+  if (inFlight && Date.now() - inFlight._creationTime < AUTO_TOPUP_GUARD_MS) return false
   const reference = newReference('auto_topup')
   await ctx.db.insert('payments', {
     userId: user._id,

@@ -196,6 +196,45 @@ describe('auto top-up', () => {
     expect(await balance(t, userId)).toBe(WELCOME_CREDITS - 150 + PACK.credits)
   })
 
+  it('newer checkout attempts do not hide a pending top-up', async () => {
+    const t = newTest()
+    const { userId } = await withCard(t, true)
+    await t.run((ctx) => applyCredit(ctx, userId, -150, 'chat', 'chat'))
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 6; i++) {
+        await ctx.db.insert('payments', {
+          userId,
+          reference: `rz_p_later${i}`,
+          packId: PACK.id,
+          credits: PACK.credits,
+          amountKobo: PACK.priceKobo,
+          kind: 'purchase',
+          status: 'pending',
+        })
+      }
+    })
+    await t.run((ctx) => applyCredit(ctx, userId, -10, 'chat', 'chat'))
+    expect(await scheduled(t)).toEqual(['payments:chargeAutoTopup'])
+  })
+
+  it('does not charge a queued top-up once the user switches it off', async () => {
+    vi.useFakeTimers()
+    const t = newTest()
+    const { userId, as } = await withCard(t, true)
+    const fetchMock = vi.fn(async () => new Response('{}'))
+    vi.stubGlobal('fetch', fetchMock)
+    await t.run((ctx) => applyCredit(ctx, userId, -150, 'chat', 'chat'))
+    await as.mutation(api.payments.setAutoTopup, {
+      enabled: false,
+      packId: PACK.id,
+      threshold: 100,
+    })
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
+    expect(fetchMock).not.toHaveBeenCalled()
+    const [p] = await t.run((ctx) => ctx.db.query('payments').collect())
+    expect(p).toMatchObject({ kind: 'auto_topup', status: 'failed' })
+  })
+
   it('needs a saved card to turn on', async () => {
     const t = newTest()
     const { as } = await signedIn(t)

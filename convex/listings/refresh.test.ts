@@ -169,4 +169,21 @@ describe('page', () => {
     expect(page?.sources).toHaveLength(1)
     expect(page?.listing).not.toHaveProperty('searchText')
   })
+
+  it('keeps the very first price after the history passes 100 snapshots', async () => {
+    const { t, listingId } = await setup()
+    await t.run(async (ctx) => {
+      const { _id, _creationTime, ...first } = (await ctx.db.query('listingSnapshots').first())!
+      for (let i = 1; i <= 120; i++) {
+        await ctx.db.insert('listingSnapshots', {
+          ...first,
+          at: first.at + i,
+          price: { ...first.price, amount: 50_000_000 + i },
+        })
+      }
+    })
+    const page = await t.query(api.listings.queries.page, { id: listingId })
+    expect(page?.history).toHaveLength(100)
+    expect(page?.firstPrice?.amount).toBe(listingData().price.amount)
+  })
 })

@@ -96,6 +96,22 @@ describe('duplicate voting', () => {
     expect(after).toMatchObject({ status: 'suggested', yes: 0, no: 0 })
   })
 
+  it('a vote saved while the account was too new counts once it qualifies', async () => {
+    const t = newTest()
+    const { pair } = await suggestedPair(t)
+    const { userId, as } = await signedIn(t, 'young')
+    await as.mutation(api.duplicates.vote, { pairId: pair._id, same: true })
+    expect(await t.run(async (ctx) => (await ctx.db.get(pair._id))!.yes)).toBe(0)
+
+    await t.run((ctx) =>
+      ctx.db.patch(userId, { createdAt: Date.now() - 2 * DAY, conversationCount: 1 }),
+    )
+    // Someone else's vote retallies the pair.
+    const [other] = await voters(t, 1, true, 'other')
+    await other.mutation(api.duplicates.vote, { pairId: pair._id, same: false })
+    expect(await t.run((ctx) => ctx.db.get(pair._id))).toMatchObject({ yes: 1, no: 1 })
+  })
+
   it('20 votes at 75% or more confirm the pair and group the listings', async () => {
     const t = newTest()
     const { a, b, pair } = await suggestedPair(t)
@@ -210,6 +226,65 @@ describe('listing groups', () => {
     expect(ga2).not.toBeNull()
     expect(gc2).toBeNull()
     expect((await t.run((ctx) => ctx.db.get(ga2!)))!.size).toBe(2)
+  })
+
+  it('rejecting the bridge of A–B–C–D leaves two separate groups', async () => {
+    const t = newTest()
+    const a = await listing(t, 'https://propertypro.ng/property/a')
+    const b = await listing(t, 'https://nigeriapropertycentre.com/b')
+    const c = await listing(t, 'https://naijahouses.com/c')
+    const d = await listing(t, 'https://privateproperty.ng/d')
+    await confirm(t, a, b)
+    const bc = await confirm(t, b, c)
+    await confirm(t, c, d)
+    expect(new Set(await groups(t, [a, b, c, d])).size).toBe(1)
+
+    await bc.admin.mutation(api.duplicates.adminDecide, { pairId: bc.pairId, status: 'rejected' })
+    const [ga, gb, gc, gd] = await groups(t, [a, b, c, d])
+    expect(ga).toBe(gb)
+    expect(gc).toBe(gd)
+    expect(ga).not.toBeNull()
+    expect(gc).not.toBeNull()
+    expect(ga).not.toBe(gc)
+    const sizes = await t.run(async (ctx) => [
+      (await ctx.db.get(ga!))!.size,
+      (await ctx.db.get(gc!))!.size,
+    ])
+    expect(sizes).toEqual([2, 2])
+  })
+
+  it('a confirmed pair behind many suggestions still joins the group', async () => {
+    const t = newTest()
+    const a = await listing(t, 'https://propertypro.ng/property/a')
+    const b = await listing(t, 'https://nigeriapropertycentre.com/b')
+    const c = await listing(t, 'https://naijahouses.com/c')
+    await confirm(t, a, b)
+    // 150 open suggestions on b, inserted before the b–c confirmation.
+    await t.run(async (ctx) => {
+      const src = (await ctx.db.get(b))!
+      const { _id, _creationTime, ...rest } = src
+      for (let i = 0; i < 150; i++) {
+        const other = await ctx.db.insert('listings', {
+          ...rest,
+          url: `https://x.ng/${i}`,
+          groupId: undefined,
+        })
+        const [x, y] = b < other ? [b, other] : [other, b]
+        await ctx.db.insert('listingDuplicates', {
+          listingA: x,
+          listingB: y,
+          score: 0.7,
+          reasons: [],
+          status: 'suggested',
+          yes: 0,
+          no: 0,
+        })
+      }
+    })
+    await confirm(t, b, c)
+    const [ga, gb, gc] = await groups(t, [a, b, c])
+    expect(ga).not.toBeNull()
+    expect(new Set([ga, gb, gc]).size).toBe(1)
   })
 
   it('search collapses a group into one result', async () => {

@@ -59,6 +59,19 @@ export default defineSchema({
     .index('by_user_kind', ['userId', 'kind'])
     .index('by_ref', ['refId']),
 
+  /**
+   * Net credits spent per user, UTC day and kind (chat, refresh, re-check),
+   * kept by `applyCredit`: charges add, refunds subtract from the kind they
+   * reverse. The usage summary reads these instead of the ledger.
+   */
+  dailySpend: defineTable({
+    userId: v.id('users'),
+    /** UTC day, YYYY-MM-DD. */
+    day: v.string(),
+    kind: v.union(v.literal('chat'), v.literal('refresh'), v.literal('recheck')),
+    amount: v.number(),
+  }).index('by_user_day_kind', ['userId', 'day', 'kind']),
+
   refreshUsage: defineTable({
     userId: v.id('users'),
     /** UTC day, YYYY-MM-DD. */
@@ -149,6 +162,8 @@ export default defineSchema({
       v.literal('failed'),
     ),
     attempts: v.number(),
+    /** Bumped each time a finished job starts again; retries and results from an older run are ignored. */
+    run: v.optional(v.number()),
     nextAttemptAt: v.optional(v.number()),
     provider: v.optional(vScrapeProvider),
     /** Whose quota pays: our keys or the requesting user's own scraper key. */
@@ -162,9 +177,11 @@ export default defineSchema({
     changed: v.optional(v.boolean()),
     startedAt: v.optional(v.number()),
     finishedAt: v.optional(v.number()),
+    /** Last time the job changed status; orders the admin's recent jobs. */
+    updatedAt: v.optional(v.number()),
   })
     .index('by_key', ['key'])
-    .index('by_status', ['status'])
+    .index('by_status_updated', ['status', 'updatedAt'])
     .index('by_site', ['siteHost']),
 
   siteConfigs: defineTable({
@@ -242,7 +259,8 @@ export default defineSchema({
     .index('by_user', ['userId'])
     .index('by_user_inapp_unread', ['userId', 'showInApp', 'readAt'])
     .index('by_email', ['email'])
-    .index('by_audience', ['audience']),
+    .index('by_user_email', ['userId', 'email'])
+    .index('by_audience_read', ['audience', 'readAt']),
 
   listingDuplicates: defineTable({
     /** `listingA` < `listingB` by id string, so each pair is stored once. */
@@ -257,8 +275,8 @@ export default defineSchema({
     overriddenBy: v.optional(v.id('users')),
   })
     .index('by_pair', ['listingA', 'listingB'])
-    .index('by_listingA', ['listingA'])
-    .index('by_listingB', ['listingB'])
+    .index('by_listingA_status', ['listingA', 'status'])
+    .index('by_listingB_status', ['listingB', 'status'])
     .index('by_status', ['status']),
 
   duplicateVotes: defineTable({
@@ -285,7 +303,8 @@ export default defineSchema({
     paidAt: v.optional(v.number()),
   })
     .index('by_reference', ['reference'])
-    .index('by_user', ['userId']),
+    .index('by_user', ['userId'])
+    .index('by_user_kind_status', ['userId', 'kind', 'status']),
 
   providerCredentials: defineTable({
     userId: v.id('users'),

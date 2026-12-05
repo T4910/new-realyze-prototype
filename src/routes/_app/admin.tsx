@@ -27,6 +27,7 @@ function Admin() {
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-8 p-6 max-sm:p-4">
       <h1 className="m-0 text-2xl font-bold">Admin</h1>
+      <Alerts />
       <div className="grid grid-cols-2 gap-4 max-md:grid-cols-1">
         <Storage />
         <Spend />
@@ -44,6 +45,32 @@ function Section({ title, children }: { title: string; children: React.ReactNode
       <h2 className="m-0 mb-3 text-lg font-bold">{title}</h2>
       {children}
     </section>
+  )
+}
+
+function Alerts() {
+  const { data } = useQuery(convexQuery(api.admin.alerts, {}))
+  const dismiss = useConvexMutation(api.admin.dismissAlert)
+  if (!data?.length) return null
+  return (
+    <div className="flex flex-col gap-2" role="alert">
+      {data.map((a) => (
+        <div key={a._id} className="panel flex items-start gap-3 border-l-4 border-l-amber-500 p-4">
+          <div className="flex-1">
+            <p className="m-0 font-semibold">{a.title}</p>
+            <p className="muted m-0 mt-1 text-sm">{a.body}</p>
+            <p className="muted m-0 mt-1 text-xs">{dateTime(a.at)}</p>
+          </div>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => void dismiss({ alertId: a._id })}
+          >
+            Dismiss
+          </button>
+        </div>
+      ))}
+    </div>
   )
 }
 
@@ -231,8 +258,16 @@ function SiteRow({ site, now }: { site: Site; now: number }) {
         <td className="text-right tabular-nums" title={`${site.attempts24h} attempts`}>
           {pct(site.rate24h)}
         </td>
-        <td className="text-right tabular-nums" title={`${site.attempts7d} attempts`}>
+        <td
+          className="text-right tabular-nums"
+          title={
+            site.rate7dSampled
+              ? `Newest ${site.attempts7d} attempts only`
+              : `${site.attempts7d} attempts`
+          }
+        >
           {pct(site.rate7d)}
+          {site.rate7dSampled && <span className="muted"> (sampled)</span>}
         </td>
         <td className="whitespace-nowrap">
           {site.useFallback && site.fallbackProvider ? (

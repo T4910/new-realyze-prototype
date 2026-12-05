@@ -1,12 +1,14 @@
 import { ConvexError, v } from 'convex/values'
 import type { Doc } from './_generated/dataModel'
-import { mutation, query } from './_generated/server'
+import { internal } from './_generated/api'
+import { internalMutation, mutation, query } from './_generated/server'
 import { getViewer, requireUser } from './lib/auth'
+import { WATCHER_BATCH, notifyWatcher } from './lib/notify'
 import { cooldownEndsAt } from './listings/refresh'
 import { INACTIVE_STATUSES } from './shared/listing'
 import { CHECK_INTERVAL_MS, DEFAULT_CHECK_FREQUENCY } from './shared/pricing'
 import type { CheckFrequency } from './shared/pricing'
-import { vCheckFrequency } from './validators'
+import { vCheckFrequency, vListingChangeKind } from './validators'
 
 /** Favorites one user can have. */
 export const MAX_FAVORITES = 500
@@ -147,5 +149,28 @@ export const list = query({
       })
     }
     return rows
+  },
+})
+
+/** Notifies a listing's watchers in pages, for a listing with more than one batch of them. */
+export const notifyWatchersBatch = internalMutation({
+  args: {
+    listingId: v.id('listings'),
+    changes: v.array(v.object({ kind: vListingChangeKind, title: v.string(), body: v.string() })),
+    cursor: v.union(v.string(), v.null()),
+  },
+  handler: async (ctx, { listingId, changes, cursor }) => {
+    const page = await ctx.db
+      .query('favorites')
+      .withIndex('by_listing', (q) => q.eq('listingId', listingId))
+      .paginate({ cursor, numItems: WATCHER_BATCH })
+    for (const fav of page.page) await notifyWatcher(ctx, fav, changes)
+    if (!page.isDone) {
+      await ctx.scheduler.runAfter(0, internal.favorites.notifyWatchersBatch, {
+        listingId,
+        changes,
+        cursor: page.continueCursor,
+      })
+    }
   },
 })

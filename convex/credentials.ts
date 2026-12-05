@@ -33,7 +33,9 @@ type Secret = { apiKey: string; zone?: string }
 /** Whether a provider can be connected on this deployment ("coming soon" otherwise). */
 export function providerAvailable(provider: CredentialProvider) {
   if (!credentialsConfigured()) return false
-  if (provider === 'chatgpt') return !!process.env.OPENAI_CHATGPT_CLIENT_ID
+  // Sign in with ChatGPT is not built yet (OpenAI approves apps one by one),
+  // so it stays "coming soon" whatever is configured.
+  if (provider === 'chatgpt') return false
   if (provider === 'openrouter') return process.env.OPENROUTER_ENABLED === 'true'
   return true
 }
@@ -356,29 +358,40 @@ export const chatKeyContext = internalQuery({
   },
 })
 
-export type ChatKey = {
-  provider: AiProvider
-  apiKey: string
-  /** What to do if the key fails before the reply starts. */
-  onFailure: 'use_credits' | 'ask'
-}
+export type ChatKey =
+  | {
+      status: 'ready'
+      provider: AiProvider
+      apiKey: string
+      /** What to do if the key fails before the reply starts. */
+      onFailure: 'use_credits' | 'ask'
+    }
+  | {
+      /**
+       * The user chose a key that can't be used now: it no longer decrypts
+       * (the master key changed) or its provider has been switched off. The
+       * chat treats it like a key that failed, under the same policy.
+       */
+      status: 'unusable'
+      provider: AiProvider
+      onFailure: 'use_credits' | 'ask'
+    }
 
 /**
  * The signed-in user's AI key for a chat turn, decrypted. Only the chat server
- * can call it. Null when the user has no usable AI key.
+ * can call it. Null when the user has no AI key, so the turn is on credits.
  */
 export const chatKey = action({
   args: { secret: v.string() },
   handler: async (ctx, { secret }): Promise<ChatKey | null> => {
     requireServerSecret(secret)
     const context = await ctx.runQuery(internal.credentials.chatKeyContext, {})
-    if (!context?.provider || !providerAvailable(context.provider)) return null
-    const key = await loadUserKey(ctx, context.userId, context.provider)
-    if (!key) return null
-    return {
-      provider: context.provider,
-      apiKey: key.apiKey,
-      onFailure: keyFailureAction(context.provider, context.policy),
-    }
+    if (!context?.provider) return null
+    const onFailure = keyFailureAction(context.provider, context.policy)
+    const key = providerAvailable(context.provider)
+      ? await loadUserKey(ctx, context.userId, context.provider)
+      : null
+    if (!key) return { status: 'unusable', provider: context.provider, onFailure }
+    return { status: 'ready', provider: context.provider, apiKey: key.apiKey, onFailure }
   },
 })

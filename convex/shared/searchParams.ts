@@ -33,9 +33,12 @@ export function normalizeSearchParams(p: SearchParams): SearchParams {
 /**
  * A stable key for a search: the canonical JSON of the normalised params with
  * sorted keys. Two searches that mean the same thing get the same key.
+ * `site` is left out: search pages and scrape jobs already record the site on
+ * their own, so a search run on one site and the same search across all sites
+ * share a key.
  */
 export function searchParamsKey(p: SearchParams): string {
-  const n = normalizeSearchParams(p) as Record<string, unknown>
+  const { site: _site, ...n } = normalizeSearchParams(p) as Record<string, unknown>
   const sorted = Object.keys(n)
     .sort()
     .map((k) => [k, n[k]])

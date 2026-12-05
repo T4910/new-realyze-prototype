@@ -197,4 +197,50 @@ describe('scraping health and spend', () => {
     const jobs = await as.query(api.admin.recentJobs, {})
     expect(jobs.map((j) => j.status)).toEqual(['failed', 'succeeded', 'succeeded'])
   })
+
+  it('a job that just finished is listed even behind many newer-created ones', async () => {
+    const t = newTest()
+    const as = await admin(t)
+    const now = Date.now()
+    await t.run(async (ctx) => {
+      const job = (key: string, updatedAt: number) =>
+        ctx.db.insert('scrapeJobs', {
+          key,
+          kind: 'listing',
+          url: `https://propertypro.ng/${key}`,
+          siteHost: 'propertypro.ng',
+          status: 'succeeded',
+          attempts: 1,
+          payer: 'system',
+          finishedAt: updatedAt,
+          updatedAt,
+        })
+      await job('old-but-just-ran', now)
+      for (let i = 0; i < 35; i++) await job(`newer-${i}`, now - HOUR - i)
+    })
+    const jobs = await as.query(api.admin.recentJobs, {})
+    expect(jobs[0].url).toBe('https://propertypro.ng/old-but-just-ran')
+  })
+
+  it('shows unread admin alerts until one is dismissed', async () => {
+    const t = newTest()
+    const as = await admin(t)
+    const alertId = await t.run((ctx) =>
+      ctx.db.insert('notifications', {
+        audience: 'admin',
+        kind: 'admin_alert',
+        title: 'Raw page storage is still over 80%',
+        body: 'Raise the budget.',
+        showInApp: true,
+        email: 'none',
+      }),
+    )
+    expect((await as.query(api.admin.alerts, {})).map((a) => a._id)).toEqual([alertId])
+    const { as: user } = await signedIn(t, 'plain')
+    await expect(user.query(api.admin.alerts, {})).rejects.toThrow()
+    await expect(user.mutation(api.admin.dismissAlert, { alertId })).rejects.toThrow()
+
+    await as.mutation(api.admin.dismissAlert, { alertId })
+    expect(await as.query(api.admin.alerts, {})).toEqual([])
+  })
 })

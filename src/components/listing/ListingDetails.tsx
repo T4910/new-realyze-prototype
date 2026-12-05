@@ -70,8 +70,7 @@ export function ListingDetails({
   returnTo: string
 }) {
   const now = useNow()
-  const { listing: l, ttls, history, sources, cooldownEndsAt } = data
-  const first = history[0]?.price
+  const { listing: l, ttls, history, firstPrice: first, sources, cooldownEndsAt } = data
   const priceChange =
     first && first.amount != null && l.price.amount != null && first.currency === l.price.currency
       ? l.price.amount - first.amount

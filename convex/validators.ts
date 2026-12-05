@@ -1,7 +1,7 @@
 import { v } from 'convex/values'
 import { LISTING_STATUSES, LISTING_TYPES, PRICE_PERIODS, PROPERTY_TYPES } from './shared/listing'
 import { CHECK_FREQUENCIES } from './shared/pricing'
-import { EMAIL_CADENCES, NOTIFICATION_KINDS } from './shared/notifications'
+import { EMAIL_CADENCES, LISTING_CHANGE_KINDS, NOTIFICATION_KINDS } from './shared/notifications'
 
 const literals = <T extends string>(xs: readonly T[]) => v.union(...xs.map((x) => v.literal(x)))
 
@@ -11,6 +11,7 @@ export const vListingStatus = literals(LISTING_STATUSES)
 export const vPricePeriod = literals(PRICE_PERIODS)
 export const vCheckFrequency = literals(CHECK_FREQUENCIES)
 export const vNotificationKind = literals(NOTIFICATION_KINDS)
+export const vListingChangeKind = literals(LISTING_CHANGE_KINDS)
 export const vEmailCadence = literals(EMAIL_CADENCES)
 
 export const SCRAPE_PROVIDERS = ['firecrawl', 'brightdata', 'scrapingbee'] as const
@@ -83,6 +84,8 @@ const kindFlags = v.object({
   price_drop: v.boolean(),
   price_rise: v.boolean(),
   status_change: v.boolean(),
+  /** Added later: settings saved before it fall back to the default. */
+  removed: v.optional(v.boolean()),
   back_on_market: v.boolean(),
   low_credits: v.boolean(),
 })

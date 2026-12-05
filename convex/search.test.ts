@@ -1,9 +1,20 @@
-import { describe, expect, it } from 'vite-plus/test'
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { api, internal } from './_generated/api'
 import { cardData, listingData } from './listings/fixtures'
 import type { ExtractedListing } from './shared/listing'
 import { searchParamsKey } from './shared/searchParams'
 import { newTest, signedIn } from './test.setup'
+
+vi.mock('./listings/extract', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./listings/extract')>()
+  return { ...actual, extractSearchPage: vi.fn(async () => ({ listings: [cardData()] })) }
+})
+
+const savedEnv = { ...process.env }
+afterEach(() => {
+  vi.unstubAllGlobals()
+  process.env = { ...savedEnv }
+})
 
 type T = ReturnType<typeof newTest>
 
@@ -103,5 +114,34 @@ describe('searchListings', () => {
     await expect(t.query(api.search.searchListings, { params: {} })).rejects.toThrow(
       'Sign in required',
     )
+  })
+
+  it('a live search fills the cache that the index search and the next live search read', async () => {
+    const { as } = await setup()
+    process.env.CHAT_SERVER_SECRET = 'secret'
+    process.env.FIRECRAWL_API_KEY = 'fc-test'
+    process.env.ANTHROPIC_API_KEY = 'sk-test'
+    const PAGE = `# Results\n\n${'Flats for rent in Lagos. '.repeat(20)}`
+    const fetch = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            success: true,
+            data: { markdown: PAGE, metadata: { statusCode: 200 } },
+          }),
+        ),
+    )
+    vi.stubGlobal('fetch', fetch)
+    const params = { city: 'Lagos', country: 'Nigeria' }
+    const live = () =>
+      as.action(api.search.liveSearch, { secret: 'secret', site: 'www.propertypro.ng', params })
+
+    expect(await live()).toMatchObject({ ok: true, cached: false, count: 1 })
+    expect(fetch).toHaveBeenCalledTimes(1)
+
+    const { sources } = await as.query(api.search.searchListings, { params })
+    expect(sources.find((x) => x.site === 'propertypro.ng')?.fresh).toBe(true)
+    expect(await live()).toMatchObject({ ok: true, cached: true, count: 1 })
+    expect(fetch).toHaveBeenCalledTimes(1)
   })
 })

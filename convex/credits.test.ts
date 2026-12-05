@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { api } from './_generated/api'
+import { api, internal } from './_generated/api'
 import type { Id } from './_generated/dataModel'
 import { applyCredit } from './lib/credits'
 import { ledgerCsv } from './shared/ledger'
@@ -88,6 +88,34 @@ describe('Credits & usage', () => {
       { kind: 'refresh', amount: 10 },
       { kind: 'recheck', amount: 0 },
     ])
+  })
+
+  it('counts every charge, however many there are (no ledger scan cap)', async () => {
+    const t = newTest()
+    const { userId, as } = await signedIn(t)
+    const n = 5_200
+    await t.run(async (ctx) => {
+      await ctx.db.patch(userId, { credits: 1_000_000 })
+      for (let i = 0; i < n; i++) await applyCredit(ctx, userId, -1, 'refresh', 'Refresh')
+    })
+    const s = await as.query(api.credits.summary, {})
+    expect(s.usedThisMonth).toBe(n)
+    expect(s.spending.find((x) => x.kind === 'refresh')?.amount).toBe(n)
+  })
+
+  it('rebuilds daily spending from the ledger for older data', async () => {
+    const t = newTest()
+    const { userId, as } = await signedIn(t)
+    const { ledgerId } = await apply(t, userId, -50, 'chat')
+    await apply(t, userId, 50, 'refund', ledgerId)
+    await apply(t, userId, -10, 'recheck')
+    const before = await as.query(api.credits.summary, {})
+    await t.run(async (ctx) => {
+      for (const row of await ctx.db.query('dailySpend').collect()) await ctx.db.delete(row._id)
+    })
+    expect((await as.query(api.credits.summary, {})).usedThisMonth).toBe(0)
+    await t.mutation(internal.credits.rebuildDailySpend, { userId })
+    expect(await as.query(api.credits.summary, {})).toEqual(before)
   })
 
   it('pages the activity log newest first and filters by kind', async () => {

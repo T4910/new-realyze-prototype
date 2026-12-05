@@ -4,7 +4,7 @@ import type { Id, TableNames } from './_generated/dataModel'
 import { internalMutation, mutation, query } from './_generated/server'
 import { getViewer, requireUser } from './lib/auth'
 import { ensureUserRecord } from './lib/users'
-import { DEFAULT_NOTIFICATION_SETTINGS, isValidDigestTime } from './shared/notifications'
+import { withDefaults, isValidDigestTime } from './shared/notifications'
 import { FREE_REFRESHES_PER_DAY } from './shared/pricing'
 import { vNotificationSettings } from './validators'
 import { utcDay } from './lib/time'
@@ -44,7 +44,7 @@ export const viewer = query({
       role: user.role,
       credits: user.credits,
       createdAt: user.createdAt,
-      notificationSettings: user.notificationSettings ?? DEFAULT_NOTIFICATION_SETTINGS,
+      notificationSettings: withDefaults(user.notificationSettings),
       autoTopup: user.autoTopup ?? null,
       savedCard: user.paystackAuthorization
         ? { last4: user.paystackAuthorization.last4, brand: user.paystackAuthorization.brand }

@@ -57,6 +57,8 @@ export const sites = query({
         attempts24h: day.length,
         rate7d: rate(week),
         attempts7d: week.length,
+        /** The 7-day rate covers only the newest `RATE_SCAN_LIMIT` attempts. */
+        rate7dSampled: week.length === RATE_SCAN_LIMIT,
         ttls: resolveTtls(s),
         custom: {
           listingTtlMs: s.listingTtlMs !== undefined,
@@ -119,6 +121,33 @@ export const updateSite = mutation({
   },
 })
 
+/** Unread admin alerts (such as raw page storage staying high), newest first. */
+export const alerts = query({
+  args: {},
+  handler: async (ctx) => {
+    await requireAdmin(ctx)
+    const rows = await ctx.db
+      .query('notifications')
+      .withIndex('by_audience_read', (q) => q.eq('audience', 'admin').eq('readAt', undefined))
+      .order('desc')
+      .take(20)
+    return rows.map((n) => ({ _id: n._id, title: n.title, body: n.body, at: n._creationTime }))
+  },
+})
+
+/** Marks an admin alert read, which takes it off the admin page. */
+export const dismissAlert = mutation({
+  args: { alertId: v.id('notifications') },
+  handler: async (ctx, { alertId }) => {
+    await requireAdmin(ctx)
+    const n = await ctx.db.get(alertId)
+    if (!n || n.audience !== 'admin') {
+      throw new ConvexError({ code: 'NOT_FOUND', message: 'Alert not found' })
+    }
+    if (!n.readAt) await ctx.db.patch(alertId, { readAt: Date.now() })
+  },
+})
+
 /** Recent scrape jobs, failures first, then the rest, newest first within each. */
 export const recentJobs = query({
   args: {},
@@ -127,7 +156,7 @@ export const recentJobs = query({
     const byStatus = (status: Doc<'scrapeJobs'>['status'], n: number) =>
       ctx.db
         .query('scrapeJobs')
-        .withIndex('by_status', (q) => q.eq('status', status))
+        .withIndex('by_status_updated', (q) => q.eq('status', status))
         .order('desc')
         .take(n)
     const [failed, running, queued, succeeded] = await Promise.all([
@@ -136,7 +165,8 @@ export const recentJobs = query({
       byStatus('queued', 10),
       byStatus('succeeded', 30),
     ])
-    const when = (j: Doc<'scrapeJobs'>) => j.finishedAt ?? j.startedAt ?? j._creationTime
+    const when = (j: Doc<'scrapeJobs'>) =>
+      j.updatedAt ?? j.finishedAt ?? j.startedAt ?? j._creationTime
     const newest = (a: Doc<'scrapeJobs'>, b: Doc<'scrapeJobs'>) => when(b) - when(a)
     return [...failed.sort(newest), ...[...running, ...queued, ...succeeded].sort(newest)].map(
       (j) => ({

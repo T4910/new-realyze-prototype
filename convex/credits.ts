@@ -1,61 +1,24 @@
 import { paginationOptsValidator } from 'convex/server'
 import { v } from 'convex/values'
+import { internal } from './_generated/api'
 import type { Doc, Id } from './_generated/dataModel'
-import { query } from './_generated/server'
+import { internalMutation, query } from './_generated/server'
 import type { QueryCtx } from './_generated/server'
 import { requireUser } from './lib/auth'
+import { SPEND_KINDS, addDailySpend, isSpendKind, refundedKind } from './lib/credits'
+import type { SpendKind } from './lib/credits'
 import { startOfUtcMonth, utcDay } from './lib/time'
 import { FREE_REFRESHES_PER_DAY } from './shared/pricing'
 import { vLedgerKind } from './validators'
 import type { LedgerKind } from './validators'
 
 const DAY = 24 * 60 * 60 * 1000
+/** The spending chart covers today and the 29 UTC days before it. */
 const SPENDING_DAYS = 30
-/** Ledger rows read for the summary; far above a month of normal use. */
-const SUMMARY_SCAN_LIMIT = 5000
 /** Rows one CSV export returns. */
 export const EXPORT_LIMIT = 10_000
-
-/** Kinds that spend credits. Refunds count against the kind of the charge they reverse. */
-const SPEND_KINDS = ['chat', 'refresh', 'recheck'] as const
-type SpendKind = (typeof SPEND_KINDS)[number]
-const isSpendKind = (k: LedgerKind): k is SpendKind =>
-  (SPEND_KINDS as readonly string[]).includes(k)
-
-async function rowsSince(ctx: QueryCtx, userId: Id<'users'>, since: number) {
-  return await ctx.db
-    .query('creditLedger')
-    .withIndex('by_user', (q) => q.eq('userId', userId).gte('_creationTime', since))
-    .take(SUMMARY_SCAN_LIMIT)
-}
-
-/** The kind of charge a refund reverses, or null when it can't be traced. */
-async function refundedKind(ctx: QueryCtx, row: Doc<'creditLedger'>, userId: Id<'users'>) {
-  if (!row.refId) return null
-  const id = ctx.db.normalizeId('creditLedger', row.refId)
-  const charge = id ? await ctx.db.get(id) : null
-  return charge && charge.userId === userId && isSpendKind(charge.kind) ? charge.kind : null
-}
-
-/**
- * Net spending per kind: charges minus the refunds that reversed them.
- * Exported for tests.
- */
-export async function spendingByKind(
-  ctx: QueryCtx,
-  userId: Id<'users'>,
-  rows: Doc<'creditLedger'>[],
-) {
-  const spent: Record<SpendKind, number> = { chat: 0, refresh: 0, recheck: 0 }
-  for (const row of rows) {
-    if (isSpendKind(row.kind)) spent[row.kind] += -row.delta
-    else if (row.kind === 'refund') {
-      const kind = await refundedKind(ctx, row, userId)
-      if (kind) spent[kind] -= row.delta
-    }
-  }
-  return spent
-}
+/** Ledger rows one `rebuildDailySpend` run reads before scheduling the next. */
+const REBUILD_BATCH = 1000
 
 /** The Credits & usage tab's header: balance, this month's use and today's free refreshes. */
 export const summary = query({
@@ -63,20 +26,22 @@ export const summary = query({
   handler: async (ctx) => {
     const user = await requireUser(ctx)
     const now = Date.now()
-    const monthStart = startOfUtcMonth(now)
-    const windowStart = Math.min(monthStart, now - SPENDING_DAYS * DAY)
-    const rows = await rowsSince(ctx, user._id, windowStart)
-
-    const month = await spendingByKind(
-      ctx,
-      user._id,
-      rows.filter((r) => r._creationTime >= monthStart),
-    )
-    const last30 = await spendingByKind(
-      ctx,
-      user._id,
-      rows.filter((r) => r._creationTime >= now - SPENDING_DAYS * DAY),
-    )
+    const monthStart = utcDay(startOfUtcMonth(now))
+    const windowStart = utcDay(now - (SPENDING_DAYS - 1) * DAY)
+    // At most two months of days times three kinds: exact, with no ledger scan.
+    const days = await ctx.db
+      .query('dailySpend')
+      .withIndex('by_user_day_kind', (q) =>
+        q.eq('userId', user._id).gte('day', monthStart < windowStart ? monthStart : windowStart),
+      )
+      .collect()
+    const sum = (from: string) => {
+      const spent: Record<SpendKind, number> = { chat: 0, refresh: 0, recheck: 0 }
+      for (const d of days) if (d.day >= from) spent[d.kind] += d.amount
+      return spent
+    }
+    const month = sum(monthStart)
+    const last30 = sum(windowStart)
     const usage = await ctx.db
       .query('refreshUsage')
       .withIndex('by_user_day', (q) => q.eq('userId', user._id).eq('day', utcDay(now)))
@@ -84,10 +49,45 @@ export const summary = query({
 
     return {
       balance: user.credits,
-      usedThisMonth: SPEND_KINDS.reduce((sum, k) => sum + month[k], 0),
+      usedThisMonth: SPEND_KINDS.reduce((total, k) => total + month[k], 0),
       freeRefreshesUsed: Math.min(usage?.count ?? 0, FREE_REFRESHES_PER_DAY),
       freeRefreshesPerDay: FREE_REFRESHES_PER_DAY,
       spending: SPEND_KINDS.map((kind) => ({ kind, amount: last30[kind] })),
+    }
+  },
+})
+
+/**
+ * Rebuilds a user's `dailySpend` from their ledger, for data written before
+ * the table existed. Run once per user; it pages through the ledger.
+ */
+export const rebuildDailySpend = internalMutation({
+  args: { userId: v.id('users'), cursor: v.optional(v.union(v.string(), v.null())) },
+  handler: async (ctx, { userId, cursor }) => {
+    if (!cursor) {
+      const old = await ctx.db
+        .query('dailySpend')
+        .withIndex('by_user_day_kind', (q) => q.eq('userId', userId))
+        .collect()
+      for (const row of old) await ctx.db.delete(row._id)
+    }
+    const page = await ctx.db
+      .query('creditLedger')
+      .withIndex('by_user', (q) => q.eq('userId', userId))
+      .paginate({ cursor: cursor ?? null, numItems: REBUILD_BATCH })
+    for (const row of page.page) {
+      const kind = isSpendKind(row.kind)
+        ? row.kind
+        : row.kind === 'refund'
+          ? await refundedKind(ctx, userId, row.refId)
+          : null
+      if (kind) await addDailySpend(ctx, userId, utcDay(row._creationTime), kind, -row.delta)
+    }
+    if (!page.isDone) {
+      await ctx.scheduler.runAfter(0, internal.credits.rebuildDailySpend, {
+        userId,
+        cursor: page.continueCursor,
+      })
     }
   },
 })

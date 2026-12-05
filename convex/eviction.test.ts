@@ -52,7 +52,7 @@ async function state(t: T) {
       .unique()
     const alerts = await ctx.db
       .query('notifications')
-      .withIndex('by_audience', (q) => q.eq('audience', 'admin'))
+      .withIndex('by_audience_read', (q) => q.eq('audience', 'admin'))
       .collect()
     return {
       owners: pages.map((p) => p.searchPageId ?? null),
@@ -122,6 +122,48 @@ describe('raw page eviction', () => {
     expect(s.owners.has(today)).toBe(true)
     expect(s.counter).toBe(850)
     expect(s.alerts).toBe(1)
+
+    // Still high the next day: the unread alert stands, no second one.
+    vi.advanceTimersByTime(DAY)
+    await evict(t)
+    expect((await state(t)).alerts).toBe(1)
+  })
+
+  it('a re-scrape nobody looks at does not make an old raw page look viewed', async () => {
+    const t = newTest()
+    const save = async () => {
+      const storageId = await t.run((ctx) => ctx.storage.store(new Blob(['x'.repeat(100)])))
+      return await t.mutation(internal.listings.store.saveDetail, {
+        url: 'https://propertypro.ng/property/1',
+        data: listingData(),
+        raw: { storageId, size: 100 },
+      })
+    }
+    const { listingId } = await save()
+    const viewedAt = Date.now() - 70 * DAY
+    await t.run((ctx) => ctx.db.patch(listingId, { lastAccessedAt: viewedAt }))
+    await save() // a re-check today
+    const rows = await t.run((ctx) => ctx.db.query('rawPages').collect())
+    expect(rows.map((r) => r.lastAccessedAt)).toEqual([viewedAt])
+
+    // Never viewed: the first save's time is kept across re-scrapes.
+    const t2 = newTest()
+    const firstSave = Date.now()
+    const storage1 = await t2.run((ctx) => ctx.storage.store(new Blob(['x'])))
+    await t2.mutation(internal.listings.store.saveDetail, {
+      url: 'https://propertypro.ng/property/2',
+      data: listingData(),
+      raw: { storageId: storage1, size: 1 },
+    })
+    vi.advanceTimersByTime(40 * DAY)
+    const storage2 = await t2.run((ctx) => ctx.storage.store(new Blob(['x'])))
+    await t2.mutation(internal.listings.store.saveDetail, {
+      url: 'https://propertypro.ng/property/2',
+      data: listingData(),
+      raw: { storageId: storage2, size: 1 },
+    })
+    const rows2 = await t2.run((ctx) => ctx.db.query('rawPages').collect())
+    expect(rows2.map((r) => r.lastAccessedAt)).toEqual([firstSave])
   })
 
   it('viewing a listing keeps its raw page from being evicted', async () => {

@@ -41,4 +41,4 @@ Nothing fails at import time when a key is missing. The feature that needs it th
 | `RAW_PAGE_BUDGET_BYTES`                    | 11    | storage        | Defaults to 5 GB.                                                                                    |
 | `CREDENTIALS_MASTER_KEY`                   | 13    | user keys      | 32 random bytes, base64. `openssl rand -base64 32`                                                   |
 | `OPENROUTER_ENABLED`                       | 13    | user keys      | `true` shows "Connect with OpenRouter".                                                              |
-| `OPENAI_CHATGPT_CLIENT_ID`                 | 13    | user keys      | Set once OpenAI approves the app for Sign in with ChatGPT.                                           |
+| `OPENAI_CHATGPT_CLIENT_ID`                 | 13    | user keys      | Reserved: Sign in with ChatGPT stays "coming soon" until it is built, even when set.                 |

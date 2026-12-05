@@ -157,6 +157,11 @@ export async function upsertListingFromCard(
 /**
  * Keeps one raw page per listing or search page: stores the new file, deletes
  * the previous one, and keeps the running byte total in step.
+ *
+ * Eviction ages a raw page by `lastAccessedAt`. A search page is only scraped
+ * because someone searched, so a save counts as a view. A listing is also
+ * re-scraped by re-checks nobody looks at, so its raw page keeps the listing's
+ * last real view, or failing that the time its first raw page was saved.
  */
 export async function replaceRawPage(
   ctx: MutationCtx,
@@ -175,13 +180,22 @@ export async function replaceRawPage(
           .query('rawPages')
           .withIndex('by_searchPage', (q) => q.eq('searchPageId', owner.searchPageId))
           .collect()
+  let lastAccessedAt = now
+  if ('listingId' in owner) {
+    const listing = await ctx.db.get(owner.listingId)
+    const firstSaved = previous.reduce<number | undefined>(
+      (t, row) => (t === undefined ? row.lastAccessedAt : Math.min(t, row.lastAccessedAt)),
+      undefined,
+    )
+    lastAccessedAt = listing?.lastAccessedAt ?? firstSaved ?? now
+  }
   let delta = size
   for (const row of previous) {
     await ctx.storage.delete(row.storageId)
     await ctx.db.delete(row._id)
     delta -= row.size
   }
-  await ctx.db.insert('rawPages', { ...owner, storageId, size, lastAccessedAt: now })
+  await ctx.db.insert('rawPages', { ...owner, storageId, size, lastAccessedAt })
   await addToCounter(ctx, RAW_PAGE_BYTES, delta)
 }
 

@@ -1,11 +1,11 @@
 import { internal } from '../_generated/api'
 import type { Doc, Id } from '../_generated/dataModel'
 import type { MutationCtx } from '../_generated/server'
-import { DEFAULT_NOTIFICATION_SETTINGS, listingChanges } from '../shared/notifications'
-import type { NotificationKind } from '../shared/notifications'
+import { withDefaults, listingChanges } from '../shared/notifications'
+import type { ListingChange, NotificationKind } from '../shared/notifications'
 
-/** Most watchers notified for one change; far above any real listing. */
-const MAX_WATCHERS = 1000
+/** Watchers notified in the mutation that saw the change; more go in scheduled batches. */
+export const WATCHER_BATCH = 200
 
 /**
  * Creates a notification for a user, as their settings ask: shown in the app,
@@ -18,7 +18,7 @@ export async function notifyUser(
   n: { kind: NotificationKind; title: string; body: string; listingId?: Id<'listings'> },
 ) {
   if (user.deletedAt) return null
-  const settings = user.notificationSettings ?? DEFAULT_NOTIFICATION_SETTINGS
+  const settings = withDefaults(user.notificationSettings)
   const showInApp = settings.inApp[n.kind]
   const email = settings.email[n.kind]
   if (!showInApp && !email) return null
@@ -35,7 +35,11 @@ export async function notifyUser(
   return id
 }
 
-/** Notifies everyone watching a listing about a change to it. */
+/**
+ * Notifies everyone watching a listing about a change to it. Up to
+ * `WATCHER_BATCH` watchers are notified straight away; a listing with more is
+ * handed to `favorites.notifyWatchersBatch`, which pages through them all.
+ */
 export async function notifyWatchers(
   ctx: MutationCtx,
   before: Doc<'listings'>,
@@ -46,10 +50,24 @@ export async function notifyWatchers(
   const favorites = await ctx.db
     .query('favorites')
     .withIndex('by_listing', (q) => q.eq('listingId', after._id))
-    .take(MAX_WATCHERS)
-  for (const fav of favorites) {
-    const user = await ctx.db.get(fav.userId)
-    if (!user) continue
-    for (const change of changes) await notifyUser(ctx, user, { ...change, listingId: after._id })
+    .take(WATCHER_BATCH + 1)
+  if (favorites.length > WATCHER_BATCH) {
+    await ctx.scheduler.runAfter(0, internal.favorites.notifyWatchersBatch, {
+      listingId: after._id,
+      changes,
+      cursor: null,
+    })
+    return
   }
+  for (const fav of favorites) await notifyWatcher(ctx, fav, changes)
+}
+
+export async function notifyWatcher(
+  ctx: MutationCtx,
+  fav: Doc<'favorites'>,
+  changes: ListingChange[],
+) {
+  const user = await ctx.db.get(fav.userId)
+  if (!user) return
+  for (const change of changes) await notifyUser(ctx, user, { ...change, listingId: fav.listingId })
 }

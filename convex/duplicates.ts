@@ -24,8 +24,12 @@ export const DECIDE_AGREEMENT = 0.75
 export const REOPEN_AGREEMENT = 0.6
 /** Votes only count from accounts at least this old that have chatted. */
 const MIN_ACCOUNT_AGE_MS = 24 * 60 * 60 * 1000
-/** Most listings walked when rebuilding one group. */
-const MAX_GROUP_WALK = 50
+/**
+ * Largest group: a walk of the confirmed pairs stops here. Real duplicate
+ * groups are a handful of listings; reaching this means something is wrong,
+ * so it is logged rather than walked further.
+ */
+export const MAX_GROUP_SIZE = 100
 
 const candidateOf = (l: Doc<'listings'>): DuplicateCandidate => ({
   title: l.title,
@@ -140,15 +144,24 @@ export function statusFromVotes(current: PairStatus, yes: number, no: number): P
   return status
 }
 
-async function tally(ctx: QueryCtx, pairId: Id<'listingDuplicates'>) {
+/**
+ * Counts a pair's eligible votes. A vote saved while its account was too new
+ * is checked again here, so it counts once the account qualifies.
+ */
+async function tally(ctx: MutationCtx, pairId: Id<'listingDuplicates'>) {
   const votes = await ctx.db
     .query('duplicateVotes')
     .withIndex('by_pair', (q) => q.eq('pairId', pairId))
     .take(5000)
+  const now = Date.now()
   let yes = 0
   let no = 0
   for (const vote of votes) {
-    if (!vote.eligible) continue
+    if (!vote.eligible) {
+      const voter = await ctx.db.get(vote.userId)
+      if (!voter || !isEligibleVoter(voter, now)) continue
+      await ctx.db.patch(vote._id, { eligible: true })
+    }
     if (vote.same) yes++
     else no++
   }
@@ -213,34 +226,36 @@ export const adminDecide = mutation({
   },
 })
 
-/** Listings joined to `id` by confirmed pairs. */
+/** Listings joined to `id` by confirmed pairs (read through status indexes, so suggestions never crowd them out). */
 async function confirmedNeighbours(ctx: QueryCtx, id: Id<'listings'>) {
   const [asA, asB] = await Promise.all([
     ctx.db
       .query('listingDuplicates')
-      .withIndex('by_listingA', (q) => q.eq('listingA', id))
-      .take(100),
+      .withIndex('by_listingA_status', (q) => q.eq('listingA', id).eq('status', 'confirmed'))
+      .take(MAX_GROUP_SIZE),
     ctx.db
       .query('listingDuplicates')
-      .withIndex('by_listingB', (q) => q.eq('listingB', id))
-      .take(100),
+      .withIndex('by_listingB_status', (q) => q.eq('listingB', id).eq('status', 'confirmed'))
+      .take(MAX_GROUP_SIZE),
   ])
-  return [
-    ...asA.filter((p) => p.status === 'confirmed').map((p) => p.listingB),
-    ...asB.filter((p) => p.status === 'confirmed').map((p) => p.listingA),
-  ]
+  return [...asA.map((p) => p.listingB), ...asB.map((p) => p.listingA)]
 }
 
-/** The listings connected to `start` through confirmed pairs, itself included. */
+/** The listings connected to `start` through confirmed pairs, itself included, up to `MAX_GROUP_SIZE`. */
 async function component(ctx: QueryCtx, start: Id<'listings'>) {
   const seen = new Set<Id<'listings'>>([start])
   const queue = [start]
-  while (queue.length && seen.size < MAX_GROUP_WALK) {
+  while (queue.length) {
     for (const next of await confirmedNeighbours(ctx, queue.shift()!)) {
-      if (!seen.has(next)) {
-        seen.add(next)
-        queue.push(next)
+      if (seen.has(next)) continue
+      if (seen.size >= MAX_GROUP_SIZE) {
+        console.warn(
+          `Duplicate group around ${start} reached ${MAX_GROUP_SIZE} listings; not walked further`,
+        )
+        return [...seen]
       }
+      seen.add(next)
+      queue.push(next)
     }
   }
   return [...seen]
@@ -254,6 +269,8 @@ async function component(ctx: QueryCtx, start: Id<'listings'>) {
 export async function rebuildGroups(ctx: MutationCtx, seeds: Id<'listings'>[]) {
   const done = new Set<Id<'listings'>>()
   const touchedGroups = new Set<Id<'listingGroups'>>()
+  // A group id goes to one component only, so a split really separates.
+  const claimed = new Set<Id<'listingGroups'>>()
   for (const seed of seeds) {
     if (done.has(seed)) continue
     const ids = await component(ctx, seed)
@@ -267,11 +284,17 @@ export async function rebuildGroups(ctx: MutationCtx, seeds: Id<'listings'>[]) {
       for (const m of members) if (m.groupId) await ctx.db.patch(m._id, { groupId: undefined })
       continue
     }
-    // Keep the group most members already share, so IDs stay stable.
+    // Keep the group most members already share, so IDs stay stable, unless
+    // another component of this rebuild already kept it.
     const counts = new Map<Id<'listingGroups'>, number>()
-    for (const m of members) if (m.groupId) counts.set(m.groupId, (counts.get(m.groupId) ?? 0) + 1)
+    for (const m of members) {
+      if (m.groupId && !claimed.has(m.groupId)) {
+        counts.set(m.groupId, (counts.get(m.groupId) ?? 0) + 1)
+      }
+    }
     const reuse = [...counts].sort((x, y) => y[1] - x[1])[0]?.[0]
     const groupId = reuse ?? (await ctx.db.insert('listingGroups', { size: members.length }))
+    claimed.add(groupId)
     if (reuse) await ctx.db.patch(reuse, { size: members.length })
     for (const m of members) if (m.groupId !== groupId) await ctx.db.patch(m._id, { groupId })
   }
@@ -279,7 +302,7 @@ export async function rebuildGroups(ctx: MutationCtx, seeds: Id<'listings'>[]) {
     const left = await ctx.db
       .query('listings')
       .withIndex('by_group', (q) => q.eq('groupId', groupId))
-      .take(MAX_GROUP_WALK)
+      .take(MAX_GROUP_SIZE + 1)
     if (left.length < 2) {
       for (const m of left) await ctx.db.patch(m._id, { groupId: undefined })
       if (await ctx.db.get(groupId)) await ctx.db.delete(groupId)
@@ -300,11 +323,11 @@ export const forListing = query({
     const [asA, asB] = await Promise.all([
       ctx.db
         .query('listingDuplicates')
-        .withIndex('by_listingA', (q) => q.eq('listingA', listingId))
+        .withIndex('by_listingA_status', (q) => q.eq('listingA', listingId))
         .take(50),
       ctx.db
         .query('listingDuplicates')
-        .withIndex('by_listingB', (q) => q.eq('listingB', listingId))
+        .withIndex('by_listingB_status', (q) => q.eq('listingB', listingId))
         .take(50),
     ])
     const pairs = [...asA, ...asB]

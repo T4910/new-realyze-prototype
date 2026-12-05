@@ -119,6 +119,8 @@ How it is built:
 - Messages keep the TanStack AI UI message plus `listingIds` and a `searchSummary`. The UI reads both the "Searched" line and the cards from the message's tool results with one helper, `src/lib/chat/turn-results.ts`.
 - A site can be searched live only when it has a `searchUrlTemplate` (seeded for PropertyPro and Nigeria Property Centre; admins can add templates for other sites).
 - Missing chat settings return HTTP 501, which the chat client doesn't retry, and the client never re-sends a request on its own, because each one is charged.
+- `searchParamsKey` leaves out `site`, so a page stored by a live search on one site is found by the next identical search.
+- `src/server/chatRoute.test.ts` drives `handleChat` over HTTP with Convex, auth and the model replaced: 401, 402 and 501 answers, and which turn mutations (charges, refunds) each path runs.
 
 Acceptance:
 
@@ -149,7 +151,7 @@ How it is built:
 
 - `convex/listings/refresh.ts` splits a refresh into three steps. `claim` (a mutation) checks the cooldown, counts the day's free refreshes in `refreshUsage`, charges when needed and marks the listing as refreshed, all in one transaction, so two clicks can't both pass. The action then scrapes. If the scrape fails, `release` gives back the free refresh or the 0.1 credits and restores the listing's previous refresh time.
 - The cooldown counts from the later of the last detail scrape and the last refresh.
-- `listings.queries.page` is public and returns the listing, its price history, its sources and when the cooldown ends. `recordView` writes `lastAccessedAt` on the listing and its raw page at most once every 10 minutes.
+- `listings.queries.page` is public and returns the listing, its price history, its first recorded price (read separately, so a long history doesn't hide it), its sources and when the cooldown ends. `recordView` writes `lastAccessedAt` on the listing and its raw page at most once every 10 minutes.
 - Watch is shown but disabled until slice 8; possible duplicates arrive with slice 10.
 
 Acceptance:
@@ -182,6 +184,8 @@ How it is built:
 - `convex/scraping/jobs.ts` keeps one `scrapeJobs` row per key (the normalised listing URL, or `search:<site>:<params key>`). `claim` runs in one transaction: it joins a running job, or takes the row over and runs it. Refresh and the agent's live search both scrape through `scrapeListingJob` and `scrapeSearchPageJob`; a request that joins waits for the running job (up to 90 seconds) and gets its result.
 - A failure that may pass (timeout, rate limit, provider error, a block) puts the job back to `queued` and schedules a retry after 30s, 1m, then 2m, for 4 attempts in all. Configuration problems, pages that are gone and sites in back-off are not retried. A request for a job waiting on a retry runs it straight away. Retries only run on our keys, since a user's key is never stored on a job.
 - A running job older than 10 minutes is treated as abandoned and can be taken over.
+- Each run of a job has a `run` number, bumped when a finished job starts again. Results and retries carry it, so a retry scheduled by an older run can't touch a newer one.
+- Blocks count toward a site's back-off as well as toward switching to the fallback provider.
 - Back-off (`convex/scraping/backoff.ts`): from the fifth consecutive failure a site gets `backoffUntil`, 15 minutes at first and doubling with each further failure, up to a day. Any success clears it. `claim`, scheduled retries and `fetchPage` all skip a site in back-off.
 - Freshness windows come from `siteConfigs` through `resolveTtls`, with the defaults for unset fields. Cards and the listing page carry each site's windows, so the freshness dot uses them.
 
@@ -208,6 +212,7 @@ How it is built:
 
 - `applyCredit(ctx, userId, delta, kind, description, refId?)` in `convex/lib/credits.ts` (from slice 4) is the only writer of balances. A refund's `refId` is the charge's ledger ID.
 - `convex/credits.ts`: `summary` (balance, net use this UTC month, free refreshes today, spending by kind over 30 days, with refunds taken off the kind they reverse), `activity` (paginated, newest first, optional kind filter on the `by_user_kind` index) and `exportActivity` (the same filter, up to 10,000 rows).
+- `applyCredit` also adds every chat, refresh and re-check charge (and takes off its refunds) to a `dailySpend` row per user, UTC day and kind, so `summary` reads at most 31 rows per kind however many charges there were. `credits.rebuildDailySpend` rebuilds the rows from the ledger, in pages.
 - The CSV is built in the browser by `ledgerCsv` in `convex/shared/ledger.ts`, from exactly the rows `exportActivity` returns. Fields that start like a spreadsheet formula are prefixed with `'`.
 
 Acceptance:
@@ -249,8 +254,8 @@ How it is built:
 
 - `convex/favorites.ts`: add, remove and `setFrequency` (which also resumes a paused favorite), `watchedIds` for ♡ states, and `list` for the dashboard. ♡ on cards and in the panel, and Watch on the listing page, all use `FavoriteButton`.
 - `convex/recheck.ts`: the 15-minute cron takes up to 100 due favorites (leasing them for 15 minutes so a dead run can't lose them), groups them by listing and schedules one `recheckListing` per listing. Inside a group, the first stale favorite pays and scrapes through the job queue; the rest then find the listing fresh and pay nothing. A failed scrape is refunded once.
-- Snapshots notify watchers: `snapshot()` in `listings/store.ts` calls `notifyWatchers`, which turns the change into `price_drop`, `price_rise`, `status_change` or `back_on_market` notifications (`listingChanges` in `shared/notifications.ts`). `notifyUser` applies each user's per-kind settings.
-- Email goes through `deliverEmail` in `convex/lib/email.ts` (the Resend component). Without `RESEND_API_KEY` and `EMAIL_FROM` nothing is sent and notifications stay `pending`, so nothing is lost. `emails.sendInstant` handles `instant` timing; the hourly `emails.sendDigests` sends each due user one email and marks the notifications sent.
+- Snapshots notify watchers: `snapshot()` in `listings/store.ts` calls `notifyWatchers`, which turns the change into `price_drop`, `price_rise`, `status_change` (sold or let), `removed` (taken down; in the app only by default) or `back_on_market` notifications (`listingChanges` in `shared/notifications.ts`). `notifyUser` applies each user's per-kind settings, with defaults for kinds added after they saved them (`withDefaults`). Up to 200 watchers are notified in the same mutation; a listing with more hands them to `favorites.notifyWatchersBatch`, which pages through them all.
+- Email goes through `deliverEmail` in `convex/lib/email.ts` (the Resend component). Without `RESEND_API_KEY` and `EMAIL_FROM` nothing is sent and notifications stay `pending`, so nothing is lost. `emails.sendInstant` handles `instant` timing; the hourly `emails.sendDigests` pages through pending notifications 1,000 at a time and, for each due user it meets, reads all their pending ones through `by_user_email`, sends one email and marks them sent. Users who aren't due are skipped, so they never hold up the rest.
 - Opening the dashboard marks in-app notifications read, which clears the sidebar badge.
 - Low credits emails are off by default, matching the defaults above (email for price drops and sold or let only).
 
@@ -283,7 +288,8 @@ How it is built:
 - Packs live in `CREDIT_PACKS` in `convex/shared/pricing.ts`.
 - `payments.initializePayment` checks Paystack is configured, records a pending payment and returns Paystack's checkout URL. Paystack sends the user back to `/dashboard?settings=buy`.
 - `convex/paystackWebhook.ts` (routed at `/paystack/webhook`) checks the signature before parsing the body. `payments.applyChargeSuccess` credits by reference, once, and refuses a charge below the pack price. The webhook answers 501 when `PAYSTACK_SECRET_KEY` is missing.
-- Auto top-up: `applyCredit` calls `maybeScheduleAutoTopup` (`convex/lib/autoTopup.ts`) after every debit. Under the threshold, with a saved reusable card, it records a pending `auto_topup` payment and schedules `payments.chargeAutoTopup`, which calls Paystack's `charge_authorization`. A pending top-up from the last 15 minutes blocks another. The webhook for the same reference is then a no-op.
+- Auto top-up: `applyCredit` calls `maybeScheduleAutoTopup` (`convex/lib/autoTopup.ts`) after every debit. Under the threshold, with a saved reusable card, it records a pending `auto_topup` payment and schedules `payments.chargeAutoTopup`, which calls Paystack's `charge_authorization`. A pending top-up from the last 15 minutes blocks another; it is found through the `by_user_kind_status` index, so other payments can't hide it. The webhook for the same reference is then a no-op.
+- Before charging, `chargeAutoTopup` checks that auto top-up is still on and the account still exists, so switching it off cancels a queued charge.
 - Removing the saved card turns auto top-up off.
 
 Acceptance:
@@ -316,7 +322,8 @@ How it is built:
 - `scoreDuplicatePair` lives in `convex/shared/duplicates.ts`; the threshold is 0.6.
 - `convex/listings/store.ts` calls `duplicates.scheduleScoring` when a listing is created or a scoring field changes. `duplicates.scoreListing` compares it with up to 200 listings of the same city and property type and inserts `suggested` pairs.
 - `duplicates.vote` stores one vote per user per pair, then re-tallies eligible votes (`isEligibleVoter`) through `statusFromVotes`. An admin override (`adminDecide`) holds the status until an admin sets it back to `suggested`.
-- `rebuildGroups` walks confirmed pairs from the listings a change touched, keeps the most common existing `groupId`, and deletes groups left with one member.
+- `rebuildGroups` walks confirmed pairs (through the `by_listingA_status` and `by_listingB_status` indexes, so suggestions never crowd them out) from the listings a change touched. Each component keeps the most common existing `groupId` that no other component of the same rebuild kept, so a split really separates. Groups left with one member are deleted. A group stops at `MAX_GROUP_SIZE` (100) listings, with a warning in the logs.
+- A vote saved while its account wasn't eligible is checked again at each tally, so it counts once the account qualifies.
 - The listing page shows a "Possible duplicates" section (`PossibleDuplicates.tsx`) with Same / Different votes, the tally, and a note when the viewer's vote doesn't count yet.
 
 Acceptance:
@@ -347,8 +354,8 @@ How it is built:
 
 - `convex/eviction.ts` `run` is a daily cron (02:30 UTC). It reads usage from the `rawPageBytes` counter that `replaceRawPage` keeps in step, and the budget from `RAW_PAGE_BUDGET_BYTES`.
 - It walks `rawPages` by `lastAccessedAt`, oldest first, deleting the file and the row and lowering the counter, and stops below 70%. Each run deletes at most 200 pages and schedules the next, first through the 60-day stage, then the 30-day stage.
-- `listings.queries.recordView` sets `lastAccessedAt` on the listing's raw page, so a viewed listing keeps it. Search page raw pages are never viewed, so they age from when they were saved.
-- When both stages run out above 80%, it inserts an `admin_alert` notification for admins.
+- `listings.queries.recordView` sets `lastAccessedAt` on the listing's raw page, so a viewed listing keeps it. A re-scrape keeps the listing's last view (or, never viewed, its first save), so re-checks nobody looks at don't keep a page. Search page raw pages age from their last scrape, which only happens when someone searches.
+- When both stages run out above 80%, it inserts an `admin_alert` notification, unless one is still unread. `/admin` shows unread alerts at the top, with Dismiss (`admin.alerts`, `admin.dismissAlert`).
 
 Acceptance:
 
@@ -374,7 +381,8 @@ Delivers `/admin`, which only admins can open; for anyone else, the server rejec
 
 How it is built:
 
-- `convex/admin.ts` holds the page's queries (`sites`, `recentJobs`, `duplicatePairs`, `storage`, `scrapingSpend`) and `updateSite`. Each starts with `requireAdmin`. Overrides use `duplicates.adminDecide`.
+- `convex/admin.ts` holds the page's queries (`sites`, `recentJobs`, `duplicatePairs`, `storage`, `scrapingSpend`, `alerts`) and `updateSite` and `dismissAlert`.
+- `recentJobs` reads each status through `by_status_updated`, newest change first, so a job that just ran is listed even when its row is old. The 7-day success rate reads the newest 5,000 attempts and is marked "sampled" when it hits that. Each starts with `requireAdmin`. Overrides use `duplicates.adminDecide`.
 - Every scrape result is logged in `scrapeAttempts` (site, provider, outcome, and whether a user's own key paid) by `recordSiteOutcome`. Success rates and spend come from it. A daily cron (`admin.pruneScrapeAttempts`) deletes rows older than 31 days.
 - Spend counts successful pages paid by us, times `PROVIDER_PRICE_PER_PAGE_USD` in `convex/shared/pricing.ts`.
 - `updateSite` takes TTLs in milliseconds (the page edits hours). `null` goes back to the default; windows under 15 minutes, or a hard limit under the listing window, are refused. `resetFallback` returns a site to its primary provider and ends any back-off.
@@ -397,7 +405,7 @@ Delivers:
   - A key is verified with a cheap provider call when it is saved.
 - OpenRouter OAuth (PKCE).
 - Sign in with ChatGPT:
-  - Wired behind an `OPENAI_CHATGPT_CLIENT_ID` feature flag. OpenAI's access for commercial apps is by application, so the UI shows "coming soon" when the flag is unset.
+  - Reserved behind an `OPENAI_CHATGPT_CLIENT_ID` feature flag. OpenAI's access for commercial apps is by application, so it shows "coming soon" until the connection is built, whatever the flag says.
 - Use of a user's own keys:
   - Their AI access **only pays for chat replies**. Extraction always uses our key.
   - Their scraper key pays for their own live scrapes, refreshes and re-checks.
@@ -414,11 +422,12 @@ How it is built:
 - `convex/lib/crypto.ts` encrypts with AES-256-GCM (a fresh IV per key) under `CREDENTIALS_MASTER_KEY`. The stored plaintext is JSON: the key, plus the zone for Bright Data.
 - `convex/credentials.ts`:
   - `saveApiKey` (action) checks the key with a free provider call (`convex/lib/verifyKey.ts`), then encrypts and stores it.
-  - `list` returns only `last4`, check time and availability. A provider is "coming soon" without the master key, OpenRouter without `OPENROUTER_ENABLED=true`, and ChatGPT without `OPENAI_CHATGPT_CLIENT_ID`.
+  - `list` returns only `last4`, check time and availability. A provider is "coming soon" without the master key, OpenRouter without `OPENROUTER_ENABLED=true`, and ChatGPT always (for now).
   - OpenRouter connects through PKCE: `startOpenRouterConnect` stores the verifier in `oauthStates` and returns OpenRouter's URL; `/connect/openrouter` calls `finishOpenRouterConnect`.
   - Sign in with ChatGPT stays "coming soon". TanStack AI's `siwc` helper only allows `127.0.0.1` redirects, so a hosted app needs OpenAI's approval first.
 - Chat (`src/routes/api/chat.ts`):
   - The route asks `credentials.chatKey` (server secret only) for the user's AI key: the preferred one, or the first connected in `AI_PROVIDER_ORDER`. With a key, `beginTurn` stores the message with `paidWithKey` and charges nothing.
+  - A chosen key that can't be used (it no longer decrypts, or its provider was switched off) comes back as `unusable` with the user's policy, and is handled like a key that failed before replying: `stop` asks before anything is saved, `fallback_to_credits` goes on credits. If the lookup itself fails, the route answers 500 and charges nothing.
   - `src/server/keyFallback.ts` watches the stream. If the key fails before the reply starts, `fallback_to_credits` charges the turn (`chat.chargeTurn`) and runs it on our key. `stop`, or any ChatGPT plan, ends with a `KEY_FAILED` error, and the chat offers "Continue on credits", which resends with `payWith: 'credits'`.
   - Extraction always uses our key.
 - Scraping: `userScraperFor` returns the user's key provider when it matches the site's current provider and the site is enabled.

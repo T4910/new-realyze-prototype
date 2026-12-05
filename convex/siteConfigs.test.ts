@@ -98,3 +98,17 @@ describe('freshness windows', () => {
     expect(page?.sources[0].ttls).toEqual({ listingTtlMs: 6 * HOUR, hardLimitMs: 48 * HOUR })
   })
 })
+
+describe('recordOutcome', () => {
+  it('blocks that switch a site to its fallback still count towards back-off', async () => {
+    const t = await setup()
+    const record = (provider: 'firecrawl' | 'brightdata', outcome: 'blocked' | 'failure') =>
+      t.mutation(internal.siteConfigs.recordOutcome, { host: HOST, provider, outcome })
+    await record('firecrawl', 'blocked')
+    expect((await record('firecrawl', 'blocked')).switchedToFallback).toBe(true)
+    for (let i = 0; i < 3; i++) await record('brightdata', 'failure')
+    const site = await t.query(internal.siteConfigs.getByHost, { host: HOST })
+    expect(site).toMatchObject({ consecutiveFailures: 5, useFallback: true })
+    expect(site!.backoffUntil).toBeGreaterThan(Date.now())
+  })
+})

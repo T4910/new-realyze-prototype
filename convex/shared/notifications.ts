@@ -2,15 +2,26 @@ export const NOTIFICATION_KINDS = [
   'price_drop',
   'price_rise',
   'status_change',
+  'removed',
   'back_on_market',
   'low_credits',
 ] as const
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number]
+/** Kinds a change to a listing can produce (everything but account notices). */
+export const LISTING_CHANGE_KINDS = [
+  'price_drop',
+  'price_rise',
+  'status_change',
+  'removed',
+  'back_on_market',
+] as const satisfies readonly NotificationKind[]
+export type ListingChangeKind = (typeof LISTING_CHANGE_KINDS)[number]
 
 export const NOTIFICATION_LABELS: Record<NotificationKind, string> = {
   price_drop: 'Price drop',
   price_rise: 'Price rise',
-  status_change: 'Sold / let / removed',
+  status_change: 'Sold / let',
+  removed: 'Taken down',
   back_on_market: 'Back on the market',
   low_credits: 'Low credits',
 }
@@ -34,6 +45,7 @@ export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
     price_drop: true,
     price_rise: true,
     status_change: true,
+    removed: true,
     back_on_market: true,
     low_credits: true,
   },
@@ -41,6 +53,7 @@ export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
     price_drop: true,
     price_rise: false,
     status_change: true,
+    removed: false,
     back_on_market: false,
     low_credits: false,
   },
@@ -85,7 +98,7 @@ type ChangeSide = {
 }
 
 export type ListingChange = {
-  kind: Exclude<NotificationKind, 'low_credits'>
+  kind: ListingChangeKind
   title: string
   body: string
 }
@@ -136,7 +149,7 @@ export function listingChanges(before: ChangeSide, after: ChangeSide): ListingCh
     if (GONE.has(after.status) && !GONE.has(before.status)) {
       const what = GONE_LABEL[after.status as keyof typeof GONE_LABEL]
       out.push({
-        kind: 'status_change',
+        kind: after.status === 'removed' ? 'removed' : 'status_change',
         title: `${after.title} ${what}`,
         body: `The listing ${what}.`,
       })
@@ -149,4 +162,20 @@ export function listingChanges(before: ChangeSide, after: ChangeSide): ListingCh
     }
   }
   return out
+}
+
+/** Stored settings, which may predate a kind. */
+export type StoredNotificationSettings = Omit<NotificationSettings, 'inApp' | 'email'> & {
+  inApp: Partial<Record<NotificationKind, boolean>>
+  email: Partial<Record<NotificationKind, boolean>>
+}
+
+/** A user's settings with every kind present: kinds added later take their default. */
+export function withDefaults(stored: StoredNotificationSettings | undefined): NotificationSettings {
+  if (!stored) return DEFAULT_NOTIFICATION_SETTINGS
+  return {
+    ...stored,
+    inApp: { ...DEFAULT_NOTIFICATION_SETTINGS.inApp, ...stored.inApp },
+    email: { ...DEFAULT_NOTIFICATION_SETTINGS.email, ...stored.email },
+  }
 }

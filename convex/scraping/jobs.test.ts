@@ -103,11 +103,57 @@ describe('scrape jobs', () => {
     })
     await t.mutation(internal.scraping.jobs.complete, {
       jobId: first.jobId,
+      run: first.run,
       attempt: first.attempt,
       result: { ok: true, listingId, changed: true },
     })
     expect(await waiting).toEqual({ ok: true, listingId, created: false, changed: true })
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('a retry left over from an earlier run never starts a later run of the same job', async () => {
+    const t = await seeded()
+    const fail = {
+      ok: false as const,
+      error: { kind: 'provider_error', message: 'x', configuration: false },
+    }
+    // Run 0 fails its first attempt and queues a retry.
+    const a = await t.mutation(internal.scraping.jobs.claim, listingClaim(URL_1))
+    if (a.status !== 'claimed') throw new Error('expected a claim')
+    await t.mutation(internal.scraping.jobs.complete, {
+      jobId: a.jobId,
+      run: a.run,
+      attempt: a.attempt,
+      result: fail,
+    })
+    // A request runs the queued job straight away and it finishes (a page that is gone).
+    const b = await t.mutation(internal.scraping.jobs.claim, listingClaim(URL_1))
+    if (b.status !== 'claimed') throw new Error('expected a claim')
+    await t.mutation(internal.scraping.jobs.complete, {
+      jobId: b.jobId,
+      run: b.run,
+      attempt: b.attempt,
+      result: { ok: false, error: { kind: 'not_found', message: 'gone', configuration: false } },
+    })
+    // Run 1 starts, fails attempt 1 and queues its own retry.
+    const c = await t.mutation(internal.scraping.jobs.claim, listingClaim(URL_1))
+    if (c.status !== 'claimed') throw new Error('expected a claim')
+    expect(c.run).toBe(a.run + 1)
+    await t.mutation(internal.scraping.jobs.complete, {
+      jobId: c.jobId,
+      run: c.run,
+      attempt: c.attempt,
+      result: fail,
+    })
+    // Run 0's old timer fires: it must not start run 1 early.
+    expect(
+      await t.mutation(internal.scraping.jobs.startRetry, {
+        jobId: a.jobId,
+        run: a.run,
+        after: a.attempt,
+      }),
+    ).toBeNull()
+    expect((await jobs(t))[0]).toMatchObject({ status: 'queued', run: c.run, attempts: 1 })
   })
 
   it('reuses the row for a URL once its job has finished', async () => {

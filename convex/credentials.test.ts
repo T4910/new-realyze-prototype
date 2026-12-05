@@ -24,6 +24,9 @@ beforeEach(() => {
   process.env.CHAT_SERVER_SECRET = SECRET
   process.env.FIRECRAWL_API_KEY = 'fc-ours'
   process.env.ANTHROPIC_API_KEY = 'sk-ours'
+  // Flags from a developer's .env.local must not change what these tests see.
+  delete process.env.OPENROUTER_ENABLED
+  delete process.env.OPENAI_CHATGPT_CLIENT_ID
 })
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -111,7 +114,7 @@ describe('encryption', () => {
     expect(await t.run((ctx) => ctx.db.query('providerCredentials').collect())).toEqual([])
   })
 
-  it('every provider is "coming soon" without a master key, and ChatGPT and OpenRouter without their flags', async () => {
+  it('every provider is "coming soon" without a master key, OpenRouter without its flag, and ChatGPT always', async () => {
     const t = newTest()
     const { as } = await signedIn(t)
     const available = async () =>
@@ -122,9 +125,99 @@ describe('encryption', () => {
     expect((await available()).openrouter).toBe(false)
     expect((await available()).openai).toBe(true)
     process.env.OPENROUTER_ENABLED = 'true'
+    process.env.OPENAI_CHATGPT_CLIENT_ID = 'client-id'
     expect((await available()).openrouter).toBe(true)
+    expect((await available()).chatgpt).toBe(false)
     delete process.env.CREDENTIALS_MASTER_KEY
     expect(Object.values(await available()).every((a) => a === false)).toBe(true)
+  })
+})
+
+describe('OpenRouter connect (PKCE)', () => {
+  const CALLBACK = 'http://localhost:3000/connect/openrouter'
+
+  function stubOpenRouter(key = 'sk-or-v1-abcd1234') {
+    const fn = vi.fn(async (url: string | globalThis.URL | Request, init?: RequestInit) => {
+      const href = String(url instanceof Request ? url.url : url)
+      if (href === 'https://openrouter.ai/api/v1/auth/keys') {
+        return Response.json({ key, body: init?.body })
+      }
+      return Response.json({ data: {} }) // the key check
+    })
+    vi.stubGlobal('fetch', fn)
+    return fn
+  }
+
+  async function start(as: Awaited<ReturnType<typeof signedIn>>['as']) {
+    const { url } = await as.action(api.credentials.startOpenRouterConnect, {
+      callbackUrl: CALLBACK,
+    })
+    const auth = new globalThis.URL(url)
+    const callback = new globalThis.URL(auth.searchParams.get('callback_url')!)
+    return { auth, state: callback.searchParams.get('state')! }
+  }
+
+  it('exchanges the code with the stored verifier, saves the key, and the state works once', async () => {
+    process.env.OPENROUTER_ENABLED = 'true'
+    const t = newTest()
+    const { as } = await signedIn(t)
+    const { auth, state } = await start(as)
+    expect(auth.origin + auth.pathname).toBe('https://openrouter.ai/auth')
+    expect(auth.searchParams.get('code_challenge_method')).toBe('S256')
+
+    const fetchMock = stubOpenRouter()
+    expect(
+      await as.action(api.credentials.finishOpenRouterConnect, { state, code: 'c0de' }),
+    ).toEqual({
+      last4: '1234',
+    })
+    const exchange = fetchMock.mock.calls.find(
+      (c) => c[0] === 'https://openrouter.ai/api/v1/auth/keys',
+    )!
+    const sent = JSON.parse(exchange[1]!.body as string)
+    expect(sent).toMatchObject({ code: 'c0de', code_challenge_method: 'S256' })
+    // The verifier hashes to the challenge sent at the start.
+    const digest = new Uint8Array(
+      await crypto.subtle.digest('SHA-256', new TextEncoder().encode(sent.code_verifier)),
+    )
+    const challenge = btoa(String.fromCharCode(...digest))
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/, '')
+    expect(challenge).toBe(auth.searchParams.get('code_challenge'))
+    const providers = (await as.query(api.credentials.list, {})).providers
+    expect(providers.find((p) => p.provider === 'openrouter')?.connected).toMatchObject({
+      last4: '1234',
+    })
+
+    // Replaying the same callback fails.
+    await expect(
+      as.action(api.credentials.finishOpenRouterConnect, { state, code: 'c0de' }),
+    ).rejects.toThrow(/expired/)
+  })
+
+  it('refuses another user’s state and an expired one', async () => {
+    process.env.OPENROUTER_ENABLED = 'true'
+    const t = newTest()
+    const { as } = await signedIn(t, 'auth-1')
+    const { as: other } = await signedIn(t, 'auth-2')
+    const fetchMock = stubOpenRouter()
+
+    const { state } = await start(as)
+    await expect(
+      other.action(api.credentials.finishOpenRouterConnect, { state, code: 'x' }),
+    ).rejects.toThrow(/expired/)
+
+    const second = await start(as)
+    await t.run(async (ctx) => {
+      const row = (await ctx.db.query('oauthStates').collect())[0]
+      await ctx.db.patch(row._id, { createdAt: Date.now() - 24 * HOUR })
+    })
+    await expect(
+      as.action(api.credentials.finishOpenRouterConnect, { state: second.state, code: 'x' }),
+    ).rejects.toThrow(/expired/)
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(await t.run((ctx) => ctx.db.query('providerCredentials').collect())).toEqual([])
   })
 })
 
@@ -150,6 +243,7 @@ describe('chat on the user’s own AI key', () => {
     const { userId, as } = await signedIn(t)
     await addKey(t, userId, 'openai', 'sk-user-1111')
     expect(await as.action(api.credentials.chatKey, { secret: SECRET })).toEqual({
+      status: 'ready',
       provider: 'openai',
       apiKey: 'sk-user-1111',
       onFailure: 'use_credits',
@@ -207,6 +301,31 @@ describe('chat on the user’s own AI key', () => {
     expect(await t.run(async (ctx) => (await ctx.db.get(userId))!.credits)).toBe(
       WELCOME_CREDITS - CHAT_MESSAGE_COST,
     )
+  })
+
+  it('a key that no longer decrypts is reported unusable with the user’s policy, not as no key', async () => {
+    const t = newTest()
+    const { userId, as } = await signedIn(t)
+    await addKey(t, userId, 'openai', 'sk-user-1111')
+    await t.run((ctx) => ctx.db.patch(userId, { onKeyFailure: 'stop' }))
+    // The master key is rotated without re-encrypting the saved keys.
+    process.env.CREDENTIALS_MASTER_KEY = toBase64(new Uint8Array(32).fill(9))
+    expect(await as.action(api.credentials.chatKey, { secret: SECRET })).toEqual({
+      status: 'unusable',
+      provider: 'openai',
+      onFailure: 'ask',
+    })
+    await t.run((ctx) => ctx.db.patch(userId, { onKeyFailure: 'fallback_to_credits' }))
+    expect(await as.action(api.credentials.chatKey, { secret: SECRET })).toMatchObject({
+      status: 'unusable',
+      onFailure: 'use_credits',
+    })
+  })
+
+  it('no AI key at all is null: the turn is on credits', async () => {
+    const t = newTest()
+    const { as } = await signedIn(t)
+    expect(await as.action(api.credentials.chatKey, { secret: SECRET })).toBeNull()
   })
 
   it('keyFailureAction: ChatGPT plans always ask', () => {

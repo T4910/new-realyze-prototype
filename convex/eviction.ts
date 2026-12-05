@@ -82,6 +82,13 @@ export const run = internalMutation({
       return { status: 'continuing', usage, deleted }
     }
     if (usage > budget * START_SHARE) {
+      // One unread alert at a time: a daily run while it is still up adds no more.
+      const open = await ctx.db
+        .query('notifications')
+        .withIndex('by_audience_read', (q) => q.eq('audience', 'admin').eq('readAt', undefined))
+        .filter((q) => q.eq(q.field('kind'), 'admin_alert'))
+        .first()
+      if (open) return { status: 'still_high', usage, deleted }
       await ctx.db.insert('notifications', {
         audience: 'admin',
         kind: 'admin_alert',

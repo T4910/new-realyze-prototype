@@ -1,11 +1,14 @@
 import { v } from 'convex/values'
+import { internal } from './_generated/api'
 import type { Doc, Id } from './_generated/dataModel'
 import { internalMutation } from './_generated/server'
 import { appUrl, deliverEmail, escapeHtml } from './lib/email'
-import { DEFAULT_NOTIFICATION_SETTINGS, isDigestDue } from './shared/notifications'
+import { withDefaults, isDigestDue } from './shared/notifications'
 
-/** Pending emails one digest run reads; the rest wait for the next hour. */
-const DIGEST_SCAN_LIMIT = 1000
+/** Pending rows one digest call scans before handing on to the next call. */
+const DIGEST_SCAN_PAGE = 1000
+/** Most notifications one digest email lists; the rest go in the next one. */
+const DIGEST_MAX_ITEMS = 500
 
 /** The email body for one or more notifications, with links back to the app. */
 export function notificationEmail(notifications: Doc<'notifications'>[]) {
@@ -38,7 +41,7 @@ export const sendInstant = internalMutation({
     if (!n || n.email !== 'pending' || !n.userId) return
     const user = await ctx.db.get(n.userId)
     if (!user || user.deletedAt) return
-    const settings = user.notificationSettings ?? DEFAULT_NOTIFICATION_SETTINGS
+    const settings = withDefaults(user.notificationSettings)
     if (settings.cadence !== 'instant') return // the digest picks it up
     const sent = await deliverEmail(ctx, { to: user.email, ...notificationEmail([n]) })
     if (sent) await ctx.db.patch(n._id, { email: 'sent' })
@@ -50,36 +53,50 @@ export const sendInstant = internalMutation({
  * pending notifications, oldest first, and marks them sent. Users on
  * `instant` timing get anything still pending (sent while email was down).
  * Without email configured nothing is marked, so nothing is lost.
+ *
+ * Pending rows are read a page at a time, and each due user's rows are then
+ * read through their own index, so a pile of pending rows for users who are
+ * not due yet never hides a user who is. Later pages run as scheduled calls.
  */
 export const sendDigests = internalMutation({
-  args: {},
-  handler: async (ctx): Promise<{ sent: number }> => {
-    const now = Date.now()
-    const pending = await ctx.db
+  args: { cursor: v.optional(v.string()), now: v.optional(v.number()) },
+  handler: async (ctx, args): Promise<{ sent: number }> => {
+    const now = args.now ?? Date.now()
+    const page = await ctx.db
       .query('notifications')
       .withIndex('by_email', (q) => q.eq('email', 'pending'))
-      .take(DIGEST_SCAN_LIMIT)
-    const byUser = new Map<Id<'users'>, Doc<'notifications'>[]>()
-    for (const n of pending) {
-      if (n.audience !== 'user' || !n.userId) continue
-      byUser.set(n.userId, [...(byUser.get(n.userId) ?? []), n])
-    }
+      .paginate({ cursor: args.cursor ?? null, numItems: DIGEST_SCAN_PAGE })
+    const seen = new Set<Id<'users'>>()
     let sent = 0
-    for (const [userId, items] of byUser) {
+    for (const row of page.page) {
+      if (row.audience !== 'user' || !row.userId || seen.has(row.userId)) continue
+      const userId = row.userId
+      seen.add(userId)
+      const items = await ctx.db
+        .query('notifications')
+        .withIndex('by_user_email', (q) => q.eq('userId', userId).eq('email', 'pending'))
+        .take(DIGEST_MAX_ITEMS)
+      if (!items.length) continue // already sent earlier in this run
       const user = await ctx.db.get(userId)
       if (!user || user.deletedAt) {
         for (const n of items) await ctx.db.patch(n._id, { email: 'none' })
         continue
       }
-      const settings = user.notificationSettings ?? DEFAULT_NOTIFICATION_SETTINGS
+      const settings = withDefaults(user.notificationSettings)
       const due =
         settings.cadence === 'instant' || isDigestDue(settings, now, user.lastDigestSentAt)
       if (!due) continue
       const ok = await deliverEmail(ctx, { to: user.email, ...notificationEmail(items) })
-      if (!ok) return { sent }
+      if (!ok) return { sent } // email is down: try again next hour
       for (const n of items) await ctx.db.patch(n._id, { email: 'sent' })
       if (settings.cadence !== 'instant') await ctx.db.patch(userId, { lastDigestSentAt: now })
       sent++
+    }
+    if (!page.isDone) {
+      await ctx.scheduler.runAfter(0, internal.emails.sendDigests, {
+        cursor: page.continueCursor,
+        now,
+      })
     }
     return { sent }
   },

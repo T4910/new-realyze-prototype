@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { searchParamsKey } from './searchParams'
+import { normalizeSearchParams, searchParamsKey } from './searchParams'
 
 describe('searchParamsKey', () => {
   it('omits blank and whitespace-only fields', () => {
@@ -19,9 +19,10 @@ describe('searchParamsKey', () => {
     )
   })
 
-  it('upper-cases the currency and drops www. from the site', () => {
+  it('upper-cases the currency and leaves the site out (pages record it separately)', () => {
+    expect(normalizeSearchParams({ site: 'www.propertypro.ng' }).site).toBe('propertypro.ng')
     expect(searchParamsKey({ currency: 'ngn', site: 'www.propertypro.ng' })).toBe(
-      searchParamsKey({ currency: 'NGN', site: 'propertypro.ng' }),
+      searchParamsKey({ currency: 'NGN' }),
     )
   })
 

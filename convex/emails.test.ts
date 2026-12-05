@@ -155,3 +155,36 @@ describe('digest emails', () => {
     ])
   })
 })
+
+describe('digest paging', () => {
+  it('a pile of not-yet-due pending rows does not hide a user whose digest is due', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(MONDAY_8AM_LOCAL)
+    const t = newTest()
+    // Monthly, and already sent this month: not due.
+    const monthly = await userWith(
+      t,
+      { cadence: 'monthly', hour: 8, timezoneOffsetMinutes: 60 },
+      'auth-1',
+    )
+    await t.run((ctx) => ctx.db.patch(monthly, { lastDigestSentAt: MONDAY_8AM_LOCAL - HOUR }))
+    await pending(t, monthly, 1_100)
+    const daily = await userWith(
+      t,
+      { cadence: 'daily', hour: 8, timezoneOffsetMinutes: 60 },
+      'auth-2',
+    )
+    await pending(t, daily, 2)
+
+    await t.mutation(internal.emails.sendDigests, {})
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
+    expect(sent.map((m) => m.to)).toEqual(['auth-2@example.com'])
+    const dailyRows = await t.run((ctx) =>
+      ctx.db
+        .query('notifications')
+        .withIndex('by_user_email', (q) => q.eq('userId', daily))
+        .collect(),
+    )
+    expect(dailyRows.map((n) => n.email)).toEqual(['sent', 'sent'])
+  })
+})

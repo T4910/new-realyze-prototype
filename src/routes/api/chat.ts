@@ -5,7 +5,7 @@ import {
   normalizeToUIMessage,
   toServerSentEventsResponse,
 } from '@tanstack/ai'
-import type { ModelMessage, UIMessage } from '@tanstack/ai'
+import type { ModelMessage, StreamChunk, UIMessage } from '@tanstack/ai'
 import { ConvexHttpClient } from 'convex/browser'
 import { ConvexError } from 'convex/values'
 import { api } from '../../../convex/_generated/api'
@@ -96,8 +96,26 @@ export async function handleChat(request: Request) {
     try {
       userKey = await convex.action(api.credentials.chatKey, { secret })
     } catch (error) {
+      // Not knowing whether they have a key, or their policy: charge nothing.
       console.error('[chat] could not read the user’s AI key:', error)
+      return json(500, 'INTERNAL', 'Could not read your AI key settings. Try again.')
     }
+  }
+  if (userKey?.status === 'unusable') {
+    // Handled like a key that failed before replying, before anything is saved.
+    const label = PROVIDER_INFO[userKey.provider].label
+    if (userKey.onFailure === 'ask' || !ourKeyConfigured()) {
+      return toServerSentEventsResponse(
+        errorStream({
+          type: 'RUN_ERROR',
+          timestamp: Date.now(),
+          code: 'KEY_FAILED',
+          message: `Your ${label} key can't be used right now. Save it again in Providers.`,
+        } as StreamChunk),
+      )
+    }
+    console.error(`[chat] the user's ${label} key can't be used; continuing on credits`)
+    userKey = null
   }
   if (!userKey && !ourKeyConfigured()) {
     return json(

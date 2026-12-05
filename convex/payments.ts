@@ -178,7 +178,9 @@ export const autoTopupDetails = internalQuery({
     if (!payment || payment.status !== 'pending') return null
     const user = await ctx.db.get(payment.userId)
     const card = user?.paystackAuthorization
-    if (!user || !card?.reusable || !findPack(payment.packId)) return null
+    if (!user || user.deletedAt || !card?.reusable || !findPack(payment.packId)) return null
+    // Switched off since the top-up was queued: the user no longer agrees to the charge.
+    if (payment.kind === 'auto_topup' && !user.autoTopup?.enabled) return null
     return { email: card.email, code: card.code, amountKobo: payment.amountKobo }
   },
 })

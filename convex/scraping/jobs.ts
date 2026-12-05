@@ -72,7 +72,7 @@ const vJobResult = v.union(
 export type JobClaim =
   | { status: 'skipped'; error: PipelineError }
   | { status: 'joined'; jobId: Id<'scrapeJobs'> }
-  | { status: 'claimed'; jobId: Id<'scrapeJobs'>; attempt: number }
+  | { status: 'claimed'; jobId: Id<'scrapeJobs'>; attempt: number; run: number }
 
 /**
  * Claims the job for a URL, or joins the one already running. Runs in one
@@ -126,6 +126,7 @@ export const claim = internalMutation({
       requestedBy: args.requestedBy,
       searchParams: args.searchParams,
       startedAt: now,
+      updatedAt: now,
       nextAttemptAt: undefined,
       finishedAt: undefined,
       error: undefined,
@@ -133,12 +134,14 @@ export const claim = internalMutation({
     if (job) {
       // A job waiting on a retry (or abandoned) is run now and keeps its attempt count;
       // a finished one starts a new run of attempts.
-      const attempt = job.status === 'succeeded' || job.status === 'failed' ? 1 : job.attempts + 1
-      await ctx.db.patch(job._id, { ...fields, attempts: attempt })
-      return { status: 'claimed', jobId: job._id, attempt }
+      const finished = job.status === 'succeeded' || job.status === 'failed'
+      const attempt = finished ? 1 : job.attempts + 1
+      const run = (job.run ?? 0) + (finished ? 1 : 0)
+      await ctx.db.patch(job._id, { ...fields, attempts: attempt, run })
+      return { status: 'claimed', jobId: job._id, attempt, run }
     }
-    const jobId = await ctx.db.insert('scrapeJobs', { key, ...fields, attempts: 1 })
-    return { status: 'claimed', jobId, attempt: 1 }
+    const jobId = await ctx.db.insert('scrapeJobs', { key, ...fields, attempts: 1, run: 0 })
+    return { status: 'claimed', jobId, attempt: 1, run: 0 }
   },
 })
 
@@ -152,10 +155,12 @@ function skipped(kind: string, message: string): JobClaim {
  * taken the job over since this attempt started.
  */
 export const complete = internalMutation({
-  args: { jobId: v.id('scrapeJobs'), attempt: v.number(), result: vJobResult },
-  handler: async (ctx, { jobId, attempt, result }) => {
+  args: { jobId: v.id('scrapeJobs'), run: v.number(), attempt: v.number(), result: vJobResult },
+  handler: async (ctx, { jobId, run, attempt, result }) => {
     const job = await ctx.db.get(jobId)
-    if (!job || job.status !== 'running' || job.attempts !== attempt) return null
+    if (!job || job.status !== 'running' || (job.run ?? 0) !== run || job.attempts !== attempt) {
+      return null
+    }
     const now = Date.now()
     if (result.ok) {
       await ctx.db.patch(jobId, {
@@ -165,30 +170,43 @@ export const complete = internalMutation({
         changed: result.changed,
         error: undefined,
         finishedAt: now,
+        updatedAt: now,
       })
       return null
     }
     const error = { kind: result.error.kind, message: result.error.message.slice(0, 500) }
     if (job.payer === 'system' && attempt < JOB_MAX_ATTEMPTS && isRetryable(result.error)) {
       const delay = jobRetryDelayMs(attempt)
-      await ctx.db.patch(jobId, { status: 'queued', error, nextAttemptAt: now + delay })
-      await ctx.scheduler.runAfter(delay, internal.scraping.jobs.retry, { jobId, after: attempt })
+      await ctx.db.patch(jobId, {
+        status: 'queued',
+        error,
+        nextAttemptAt: now + delay,
+        updatedAt: now,
+      })
+      await ctx.scheduler.runAfter(delay, internal.scraping.jobs.retry, {
+        jobId,
+        run,
+        after: attempt,
+      })
       return { retryAt: now + delay }
     }
-    await ctx.db.patch(jobId, { status: 'failed', error, finishedAt: now })
+    await ctx.db.patch(jobId, { status: 'failed', error, finishedAt: now, updatedAt: now })
     return null
   },
 })
 
 /**
  * Starts a scheduled retry, unless the job has moved on (a request ran it
- * already) or its site went into back-off, which fails it.
+ * already, or a later run of it started) or its site went into back-off,
+ * which fails it.
  */
 export const startRetry = internalMutation({
-  args: { jobId: v.id('scrapeJobs'), after: v.number() },
-  handler: async (ctx, { jobId, after }) => {
+  args: { jobId: v.id('scrapeJobs'), run: v.number(), after: v.number() },
+  handler: async (ctx, { jobId, run, after }) => {
     const job = await ctx.db.get(jobId)
-    if (!job || job.status !== 'queued' || job.attempts !== after) return null
+    if (!job || job.status !== 'queued' || (job.run ?? 0) !== run || job.attempts !== after) {
+      return null
+    }
     const site = await ctx.db
       .query('siteConfigs')
       .withIndex('by_host', (q) => q.eq('host', job.siteHost))
@@ -200,6 +218,7 @@ export const startRetry = internalMutation({
         error: { kind: 'site_backoff', message: `${job.siteHost} is paused; retry skipped` },
         nextAttemptAt: undefined,
         finishedAt: now,
+        updatedAt: now,
       })
       return null
     }
@@ -208,6 +227,7 @@ export const startRetry = internalMutation({
       status: 'running',
       attempts: attempt,
       startedAt: now,
+      updatedAt: now,
       nextAttemptAt: undefined,
     })
     return { ...job, attempts: attempt }
@@ -215,7 +235,7 @@ export const startRetry = internalMutation({
 })
 
 export const retry = internalAction({
-  args: { jobId: v.id('scrapeJobs'), after: v.number() },
+  args: { jobId: v.id('scrapeJobs'), run: v.number(), after: v.number() },
   handler: async (ctx, args) => {
     const job = await ctx.runMutation(internal.scraping.jobs.startRetry, args)
     if (!job) return
@@ -225,6 +245,7 @@ export const retry = internalAction({
         : await runScrapeListing(ctx, job.url)
     await ctx.runMutation(internal.scraping.jobs.complete, {
       jobId: job._id,
+      run: args.run,
       attempt: job.attempts,
       result: toJobResult(result),
     })
@@ -303,6 +324,7 @@ export async function scrapeListingJob(
   const result = await runScrapeListing(ctx, url, opts.userKey)
   await ctx.runMutation(internal.scraping.jobs.complete, {
     jobId: claimed.jobId,
+    run: claimed.run,
     attempt: claimed.attempt,
     result: toJobResult(result),
   })
@@ -333,6 +355,7 @@ export async function scrapeSearchPageJob(
   const result = await runScrapeSearchPage(ctx, url, params, opts.userKey)
   await ctx.runMutation(internal.scraping.jobs.complete, {
     jobId: claimed.jobId,
+    run: claimed.run,
     attempt: claimed.attempt,
     result: toJobResult(result),
   })
