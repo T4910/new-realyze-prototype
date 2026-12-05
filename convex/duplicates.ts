@@ -235,7 +235,7 @@ function tallyOf(pair: Doc<'listingDuplicates'>) {
 /**
  * Deletes a vote (its account is being deleted) and takes it off whichever
  * totals counted it: the pair's, or a running recount's if it already passed
- * the vote. A pair with exact totals is then decided again.
+ * the vote. A pair with exact totals is then decided again, in a scheduled call.
  */
 export async function removeVote(ctx: MutationCtx, vote: Doc<'duplicateVotes'>) {
   await ctx.db.delete(vote._id)
@@ -249,10 +249,22 @@ export async function removeVote(ctx: MutationCtx, vote: Doc<'duplicateVotes'>) 
     return
   }
   await ctx.db.patch(pair._id, tally.totals)
+  // Deciding can rebuild a whole group: in its own transaction, so a batch of
+  // deleted votes never adds up several rebuilds.
   if (!pair.overriddenBy) {
-    await setStatus(ctx, pair, statusFromVotes(pair.status, tally.totals.yes, tally.totals.no))
+    await ctx.scheduler.runAfter(0, internal.duplicates.redecide, { pairId: pair._id })
   }
 }
+
+/** Decides a pair's status again from its current exact totals (after a vote was removed). */
+export const redecide = internalMutation({
+  args: { pairId: v.id('listingDuplicates') },
+  handler: async (ctx, { pairId }) => {
+    const pair = await ctx.db.get(pairId)
+    if (!pair || pair.overriddenBy || pair.countsVersion !== COUNTS_VERSION) return
+    await setStatus(ctx, pair, statusFromVotes(pair.status, pair.yes, pair.no))
+  },
+})
 
 /** Waiting (ineligible) votes re-checked per vote on a pair. */
 const RECHECK_BATCH = 100

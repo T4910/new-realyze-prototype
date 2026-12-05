@@ -343,6 +343,71 @@ describe('duplicate voting', () => {
     })
   })
 
+  it('deleting an account re-decides each pair it voted on in its own transaction', async () => {
+    const t = newTest()
+    const seed = await listing(t, 'https://propertypro.ng/property/seed')
+    const voter = await t.mutation(internal.users.ensureUser, {
+      authId: 'leaver',
+      email: 'l@x.com',
+    })
+    // A fully linked group of 6; the voter backed 4 of its confirmed pairs, at 12 to 8.
+    const pairIds = await t.run(async (ctx) => {
+      const { _id, _creationTime, ...base } = (await ctx.db.get(seed))!
+      const groupId = await ctx.db.insert('listingGroups', { size: 6 })
+      const ids: Id<'listings'>[] = []
+      for (let i = 0; i < 6; i++) {
+        ids.push(await ctx.db.insert('listings', { ...base, url: `https://d.ng/${i}`, groupId }))
+      }
+      const backed: Id<'listingDuplicates'>[] = []
+      for (let i = 0; i < 6; i++) {
+        for (let j = i + 1; j < 6; j++) {
+          const [a, b] = ids[i] < ids[j] ? [ids[i], ids[j]] : [ids[j], ids[i]]
+          const mine = backed.length < 4
+          const pairId = await ctx.db.insert('listingDuplicates', {
+            listingA: a,
+            listingB: b,
+            score: 0.9,
+            reasons: [],
+            status: 'confirmed',
+            yes: mine ? 12 : 0,
+            no: mine ? 8 : 0,
+            countsVersion: 2,
+          })
+          if (mine) {
+            await ctx.db.insert('duplicateVotes', {
+              pairId,
+              userId: voter,
+              same: true,
+              eligible: true,
+            })
+            backed.push(pairId)
+          }
+        }
+      }
+      await ctx.db.patch(voter, { deletedAt: Date.now() })
+      return backed
+    })
+    vi.useFakeTimers()
+    await t.mutation(internal.users.purgeUserData, { userId: voter })
+    // The purge only moved the counts; each decision waits for its own call.
+    for (const id of pairIds) {
+      expect(await t.run((ctx) => ctx.db.get(id))).toMatchObject({
+        yes: 11,
+        no: 8,
+        status: 'confirmed',
+      })
+    }
+    const scheduled = await t.run(async (ctx) =>
+      (await ctx.db.system.query('_scheduled_functions').collect()).filter(
+        (f) => f.name === 'duplicates:redecide',
+      ),
+    )
+    expect(scheduled).toHaveLength(4)
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
+    vi.useRealTimers()
+    for (const id of pairIds) expect(await status(t, id)).toBe('suggested') // 11 of 19 is under 60%
+  })
+
   it('the one-off recount fixes older totals and the decisions made on them', async () => {
     vi.useFakeTimers()
     const t = newTest()
