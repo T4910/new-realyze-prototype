@@ -276,6 +276,11 @@ export default defineSchema({
     no: v.number(),
     decidedAt: v.optional(v.number()),
     overriddenBy: v.optional(v.id('users')),
+    /**
+     * 2 once `yes`/`no` are exact running counts. Pairs from before (counted
+     * from at most 5,000 votes) are recounted before a vote changes them.
+     */
+    countsVersion: v.optional(v.number()),
   })
     .index('by_pair', ['listingA', 'listingB'])
     .index('by_listingA_status', ['listingA', 'status'])

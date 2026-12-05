@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vite-plus/test'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { api, internal } from './_generated/api'
 import type { Id } from './_generated/dataModel'
 import { MAX_GROUP_SIZE, statusFromVotes } from './duplicates'
@@ -188,7 +188,9 @@ describe('duplicate voting', () => {
     const t = newTest()
     const { pair } = await suggestedPair(t)
     // As if 9,999 eligible votes were already counted: 60.006% agreement.
-    await t.run((ctx) => ctx.db.patch(pair._id, { status: 'confirmed', yes: 6000, no: 3999 }))
+    await t.run((ctx) =>
+      ctx.db.patch(pair._id, { status: 'confirmed', yes: 6000, no: 3999, countsVersion: 2 }),
+    )
     const [first, second] = await voters(t, 2, true, 'late')
     await first.mutation(api.duplicates.vote, { pairId: pair._id, same: false })
     expect(await t.run((ctx) => ctx.db.get(pair._id))).toMatchObject({
@@ -204,6 +206,72 @@ describe('duplicate voting', () => {
     // Changing a vote moves it between the counts rather than adding one.
     await second.mutation(api.duplicates.vote, { pairId: pair._id, same: true })
     expect(await t.run((ctx) => ctx.db.get(pair._id))).toMatchObject({ yes: 6001, no: 4000 })
+  })
+
+  /** A pair saved before running counts: totals that missed some eligible votes. */
+  async function legacyPair(
+    t: T,
+    same: number,
+    different: number,
+    stored: { yes: number; no: number },
+  ) {
+    const { pair } = await suggestedPair(t)
+    const users = await voters(t, same + different, true, 'old')
+    await t.run(async (ctx) => {
+      // Vote rows as the old code saved them, without going through `vote`.
+      const ids = await Promise.all(
+        users.map(
+          async (_, i) =>
+            (await ctx.db.query('users').collect()).find((u) => u.authId === `old-${i}`)!._id,
+        ),
+      )
+      for (let i = 0; i < ids.length; i++) {
+        await ctx.db.insert('duplicateVotes', {
+          pairId: pair._id,
+          userId: ids[i],
+          same: i < same,
+          eligible: true,
+        })
+      }
+      await ctx.db.patch(pair._id, { status: 'confirmed', ...stored, countsVersion: undefined })
+    })
+    return { pairId: pair._id, users }
+  }
+
+  it('an older pair is recounted from every vote before a vote changes it', async () => {
+    const t = newTest()
+    // 3 Same and 3 Different, but the stored totals missed one Different.
+    const { pairId } = await legacyPair(t, 3, 3, { yes: 3, no: 2 })
+    const [late] = await voters(t, 1, true, 'late')
+    await late.mutation(api.duplicates.vote, { pairId, same: true })
+    expect(await t.run((ctx) => ctx.db.get(pairId))).toMatchObject({
+      yes: 4,
+      no: 3,
+      countsVersion: 2,
+    })
+  })
+
+  it('changing a vote the old totals missed never makes a count negative', async () => {
+    const t = newTest()
+    const { pairId, users } = await legacyPair(t, 2, 1, { yes: 2, no: 0 })
+    await users[2].mutation(api.duplicates.vote, { pairId, same: true })
+    expect(await t.run((ctx) => ctx.db.get(pairId))).toMatchObject({ yes: 3, no: 0 })
+  })
+
+  it('the one-off recount fixes older totals and the decisions made on them', async () => {
+    vi.useFakeTimers()
+    const t = newTest()
+    // 12 Same, 9 Different: 57% agreement, so a confirmed pair must reopen.
+    const { pairId } = await legacyPair(t, 12, 9, { yes: 12, no: 7 })
+    await t.mutation(internal.duplicates.recountVoteTotals, {})
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
+    vi.useRealTimers()
+    expect(await t.run((ctx) => ctx.db.get(pairId))).toMatchObject({
+      yes: 12,
+      no: 9,
+      status: 'suggested',
+      countsVersion: 2,
+    })
   })
 
   it('one vote per user: voting again changes it', async () => {
