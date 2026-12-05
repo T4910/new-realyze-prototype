@@ -1,6 +1,9 @@
 import { paginationOptsValidator } from 'convex/server'
 import { v } from 'convex/values'
-import { mutation, query } from './_generated/server'
+import { internal } from './_generated/api'
+import type { Id } from './_generated/dataModel'
+import { internalMutation, mutation, query } from './_generated/server'
+import type { MutationCtx } from './_generated/server'
 import { requireUser } from './lib/auth'
 import { utcDay } from './lib/time'
 import { MAX_FAVORITES } from './favorites'
@@ -84,19 +87,33 @@ export const feed = query({
   },
 })
 
-/** Marks the viewer's unread in-app notifications read. */
+/** Marks the viewer's unread in-app notifications read; any past one batch follow in scheduled calls. */
 export const markAllRead = mutation({
   args: {},
   handler: async (ctx) => {
     const user = await requireUser(ctx)
-    const unread = await ctx.db
-      .query('notifications')
-      .withIndex('by_user_inapp_unread', (q) =>
-        q.eq('userId', user._id).eq('showInApp', true).eq('readAt', undefined),
-      )
-      .take(MARK_READ_BATCH)
-    const now = Date.now()
-    for (const n of unread) await ctx.db.patch(n._id, { readAt: now })
-    return unread.length
+    return await markReadBatch(ctx, user._id)
   },
 })
+
+/** The rest of `markAllRead`, a batch at a time. */
+export const markReadRest = internalMutation({
+  args: { userId: v.id('users') },
+  handler: (ctx, { userId }) => markReadBatch(ctx, userId),
+})
+
+async function markReadBatch(ctx: MutationCtx, userId: Id<'users'>) {
+  const unread = await ctx.db
+    .query('notifications')
+    .withIndex('by_user_inapp_unread', (q) =>
+      q.eq('userId', userId).eq('showInApp', true).eq('readAt', undefined),
+    )
+    .take(MARK_READ_BATCH + 1)
+  const batch = unread.slice(0, MARK_READ_BATCH)
+  const now = Date.now()
+  for (const n of batch) await ctx.db.patch(n._id, { readAt: now })
+  if (unread.length > MARK_READ_BATCH) {
+    await ctx.scheduler.runAfter(0, internal.dashboard.markReadRest, { userId })
+  }
+  return batch.length
+}

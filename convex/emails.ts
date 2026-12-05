@@ -78,35 +78,42 @@ export const sendDigests = internalMutation({
         await dropPending(ctx, userId)
         continue
       }
-      // A digest whose later emails didn't all go out is finished first,
-      // whether or not a new one is due.
-      if (user.digestRestUpTo !== undefined) {
-        const rest = await sendRest(ctx, user, user.digestRestUpTo)
-        if (rest === 'failed') return { sent }
-        sent++
-        continue
-      }
       const settings = withDefaults(user.notificationSettings)
       const due =
         settings.cadence === 'instant' || isDigestDue(settings, now, user.lastDigestSentAt)
-      if (!due) continue
-      // Everything pending now belongs to this digest; later updates wait for the next.
-      const newest = await ctx.db
-        .query('notifications')
-        .withIndex('by_user_email', (q) => q.eq('userId', userId).eq('email', 'pending'))
-        .order('desc')
-        .first()
-      if (!newest) continue // already sent earlier in this run
-      const upTo = newest._creationTime
+      // An earlier digest whose later emails didn't all go out is finished
+      // whether or not a new one is due.
+      const unfinished = user.digestRestUpTo
+      if (!due && unfinished === undefined) continue
+      let upTo = unfinished ?? 0
+      if (due) {
+        // Everything pending now belongs to this digest; later updates wait for the next.
+        const newest = await ctx.db
+          .query('notifications')
+          .withIndex('by_user_email', (q) => q.eq('userId', userId).eq('email', 'pending'))
+          .order('desc')
+          .first()
+        if (newest) upTo = Math.max(upTo, newest._creationTime)
+      }
+      // Oldest first, so an unfinished digest's updates go before newer ones.
       const batch = await sendBatch(ctx, user, upTo)
       if (batch === 'failed') return { sent } // email is down: try again next hour
-      if (settings.cadence !== 'instant') await ctx.db.patch(userId, { lastDigestSentAt: now })
-      // More than one email's worth: the rest of this digest follows straight away.
+      if (batch === 'none') {
+        // Already sent earlier in this run.
+        if (unfinished !== undefined) await ctx.db.patch(userId, { digestRestUpTo: undefined })
+        continue
+      }
+      if (due && settings.cadence !== 'instant') {
+        await ctx.db.patch(userId, { lastDigestSentAt: now })
+      }
+      // More than one email's worth: the rest follows straight away.
       // `digestRestUpTo` marks it unfinished until the last email goes, so a
       // failure is picked up again by the next hourly run.
       if (batch === 'more') {
         await ctx.db.patch(userId, { digestRestUpTo: upTo })
         await ctx.scheduler.runAfter(0, internal.emails.sendDigestRest, { userId, upTo })
+      } else if (unfinished !== undefined) {
+        await ctx.db.patch(userId, { digestRestUpTo: undefined })
       }
       sent++
     }

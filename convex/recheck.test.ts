@@ -291,4 +291,30 @@ describe('change notifications', () => {
     })
     expect((await as.query(api.dashboard.stats, {})).priceDropsThisWeek).toBe(1)
   })
+
+  it('opening the dashboard marks every unread notification read, past one batch', async () => {
+    vi.useFakeTimers()
+    const t = newTest()
+    const { userId, as } = await signedIn(t)
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 501; i++) {
+        await ctx.db.insert('notifications', {
+          userId,
+          audience: 'user',
+          kind: 'price_drop',
+          title: 't',
+          body: '',
+          showInApp: true,
+          email: 'none',
+        })
+      }
+    })
+    await as.mutation(api.dashboard.markAllRead, {})
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
+    vi.useRealTimers()
+    const unread = await t.run(async (ctx) =>
+      (await ctx.db.query('notifications').collect()).filter((n) => n.readAt === undefined),
+    )
+    expect(unread).toEqual([])
+  })
 })

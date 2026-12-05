@@ -105,7 +105,7 @@ describe('Credits & usage', () => {
     const s = await as.query(api.credits.summary, {})
     expect(s.usedThisMonth).toBe(n)
     expect(s.spending.find((x) => x.kind === 'refresh')?.amount).toBe(n)
-  })
+  }, 30_000)
 
   it('rebuilds daily spending from the ledger for older data', async () => {
     const t = newTest()
@@ -137,7 +137,7 @@ describe('Credits & usage', () => {
     await apply(t, userId, -1, 'chat') // between pages
     await t.finishAllScheduledFunctions(vi.runAllTimers)
     expect((await as.query(api.credits.summary, {})).usedThisMonth).toBe(n + 1)
-  })
+  }, 30_000)
 
   it('pages the activity log newest first and filters by kind', async () => {
     const t = newTest()

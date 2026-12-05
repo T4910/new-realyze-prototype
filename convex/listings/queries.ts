@@ -4,6 +4,7 @@ import { mutation, query } from '../_generated/server'
 import type { QueryCtx } from '../_generated/server'
 import { resolveTtls } from '../shared/freshness'
 import type { FreshnessConfig } from '../shared/freshness'
+import { MAX_GROUP_SIZE } from '../shared/duplicates'
 import { cooldownEndsAt } from './refresh'
 
 /** Most cards one call returns; the properties panel pages through more. */
@@ -41,11 +42,9 @@ function siteTtls(ctx: QueryCtx) {
 
 async function sourceCount(ctx: QueryCtx, l: Doc<'listings'>) {
   if (!l.groupId) return 1
-  const members = await ctx.db
-    .query('listings')
-    .withIndex('by_group', (q) => q.eq('groupId', l.groupId))
-    .take(50)
-  return Math.max(1, members.length)
+  // The group row keeps its size, however many members it has.
+  const group = await ctx.db.get(l.groupId)
+  return Math.max(1, group?.size ?? 1)
 }
 
 export type ListingCard = {
@@ -136,7 +135,8 @@ export const get = query({
 
 /** Price history points shown on the listing page, newest last. */
 const HISTORY_LIMIT = 100
-const MAX_SOURCES = 20
+/** Every source of the largest group fits. */
+const MAX_SOURCES = MAX_GROUP_SIZE
 
 /**
  * Everything the public listing page shows: the listing, every source in its

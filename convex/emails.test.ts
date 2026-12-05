@@ -225,4 +225,26 @@ describe('digest paging', () => {
       await t.run(async (ctx) => (await ctx.db.get(userId))!.digestRestUpTo ?? null),
     ).toBeNull()
   })
+
+  it('finishing an unfinished digest in a due hour also sends what came since', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(MONDAY_8AM_LOCAL)
+    const t = newTest()
+    const userId = await userWith(t, { cadence: 'daily', hour: 8, timezoneOffsetMinutes: 60 })
+    await pending(t, userId, 501)
+    delivery.failFrom = 1
+    await t.mutation(internal.emails.sendDigests, {})
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
+    vi.setSystemTime(MONDAY_8AM_LOCAL + HOUR)
+    await pending(t, userId, 1) // a newer update, for tomorrow's digest
+    await t.mutation(internal.emails.sendDigests, {})
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
+    expect((await emailStates(t)).filter((e) => e === 'pending')).toHaveLength(2)
+
+    delivery.failFrom = null
+    vi.setSystemTime(MONDAY_8AM_LOCAL + 24 * HOUR)
+    await t.mutation(internal.emails.sendDigests, {})
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
+    expect((await emailStates(t)).filter((e) => e === 'pending')).toEqual([])
+  })
 })

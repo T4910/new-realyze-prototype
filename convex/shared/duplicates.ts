@@ -89,3 +89,9 @@ export function scoreDuplicatePair(a: DuplicateCandidate, b: DuplicateCandidate)
   if (a.siteHost === b.siteHost) score -= 0.1 // same-site reposts are less likely the cross-portal case we want
   return { score: Math.max(0, Math.min(1, Number(score.toFixed(3)))), reasons }
 }
+
+/**
+ * Largest listing group. Confirming a pair that would join groups past this is
+ * refused, and readers of a group's sources read this many.
+ */
+export const MAX_GROUP_SIZE = 100

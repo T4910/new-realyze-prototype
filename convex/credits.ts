@@ -82,7 +82,14 @@ export const rebuildDailySpend = internalMutation({
         .withIndex('by_user_day_kind', (q) => q.eq('userId', userId))
         .collect()
       for (const row of old) await ctx.db.delete(row._id)
-      cutoff = Date.now()
+      // The newest ledger row now: creation times have fractions of a
+      // millisecond, so `Date.now()` alone could fall just before it.
+      const newest = await ctx.db
+        .query('creditLedger')
+        .withIndex('by_user', (q) => q.eq('userId', userId))
+        .order('desc')
+        .first()
+      cutoff = Math.max(Date.now(), newest?._creationTime ?? 0)
     }
     const before = cutoff
     const page = await ctx.db

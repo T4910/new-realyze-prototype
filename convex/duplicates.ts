@@ -4,7 +4,7 @@ import type { Doc, Id } from './_generated/dataModel'
 import { internalMutation, mutation, query } from './_generated/server'
 import type { MutationCtx, QueryCtx } from './_generated/server'
 import { getViewer, requireAdmin, requireUser } from './lib/auth'
-import { DUPLICATE_THRESHOLD, scoreDuplicatePair } from './shared/duplicates'
+import { DUPLICATE_THRESHOLD, MAX_GROUP_SIZE, scoreDuplicatePair } from './shared/duplicates'
 import type { DuplicateCandidate } from './shared/duplicates'
 
 /**
@@ -24,12 +24,7 @@ export const DECIDE_AGREEMENT = 0.75
 export const REOPEN_AGREEMENT = 0.6
 /** Votes only count from accounts at least this old that have chatted. */
 const MIN_ACCOUNT_AGE_MS = 24 * 60 * 60 * 1000
-/**
- * Largest group: a walk of the confirmed pairs stops here. Real duplicate
- * groups are a handful of listings; reaching this means something is wrong,
- * so it is logged rather than walked further.
- */
-export const MAX_GROUP_SIZE = 100
+export { MAX_GROUP_SIZE }
 
 const candidateOf = (l: Doc<'listings'>): DuplicateCandidate => ({
   title: l.title,
@@ -55,7 +50,9 @@ export function scoringFieldsChanged(a: Doc<'listings'>, b: Doc<'listings'>) {
     a.cityKey !== b.cityKey ||
     a.areaKey !== b.areaKey ||
     a.contact.phone !== b.contact.phone ||
-    a.images[0] !== b.images[0]
+    // Scoring compares every image, so any change to the list counts.
+    a.images.length !== b.images.length ||
+    a.images.some((url, i) => url !== b.images[i])
   )
 }
 

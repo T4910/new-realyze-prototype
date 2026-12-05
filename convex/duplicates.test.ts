@@ -84,6 +84,45 @@ describe('duplicate suggestions', () => {
     )
     expect(names).toContain('duplicates:scoreListing')
   })
+
+  it('a change to any image, not just the first, schedules scoring again', async () => {
+    const t = newTest()
+    const url = 'https://propertypro.ng/property/1'
+    await listing(t, url, { images: ['https://img.site.ng/1.jpg', 'https://img.site.ng/2.jpg'] })
+    await t.run(async (ctx) => {
+      for (const f of await ctx.db.system.query('_scheduled_functions').collect()) {
+        await ctx.scheduler.cancel(f._id)
+      }
+    })
+    await listing(t, url, {
+      images: ['https://img.site.ng/1.jpg', 'https://img.site.ng/shared.jpg'],
+    })
+    const pending = await t.run(async (ctx) =>
+      (await ctx.db.system.query('_scheduled_functions').collect())
+        .filter((f) => f.state.kind === 'pending')
+        .map((f) => f.name),
+    )
+    expect(pending).toContain('duplicates:scoreListing')
+  })
+
+  it('a group card and page count and list every source', async () => {
+    const t = newTest()
+    const seed = await listing(t, 'https://propertypro.ng/property/seed')
+    const size = 60
+    const ids = await t.run(async (ctx) => {
+      const { _id, _creationTime, ...base } = (await ctx.db.get(seed))!
+      const groupId = await ctx.db.insert('listingGroups', { size })
+      const out: Id<'listings'>[] = []
+      for (let i = 0; i < size; i++) {
+        out.push(await ctx.db.insert('listings', { ...base, url: `https://g.ng/${i}`, groupId }))
+      }
+      return out
+    })
+    const [card] = await t.query(api.listings.queries.cards, { ids: [ids[0]] })
+    expect(card.sources).toBe(size)
+    const page = await t.query(api.listings.queries.page, { id: ids[0] })
+    expect(page!.sources).toHaveLength(size)
+  })
 })
 
 describe('duplicate voting', () => {
