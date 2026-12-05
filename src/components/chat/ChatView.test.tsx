@@ -117,6 +117,54 @@ describe('chat view', () => {
     expect(server.bodies).toHaveLength(2)
   })
 
+  it("shows the server's explanation, with Try again", async () => {
+    server.responses.push(
+      sse(
+        { type: 'RUN_STARTED', threadId: conversationId, runId: 'b' },
+        {
+          type: 'RUN_ERROR',
+          runId: 'b',
+          code: 'BUSY',
+          message:
+            "The AI service is busy right now. You weren't charged. Wait a moment and try again.",
+        },
+      ),
+    )
+    render(<ChatView conversationId={conversationId} initialMessages={[]} />)
+    send('Flats in Lekki')
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('The AI service is busy right now.')
+    expect(alert.textContent).not.toContain('The reply failed')
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
+  })
+
+  it('a chat too long to read points to a new chat', async () => {
+    server.responses.push(
+      sse(
+        { type: 'RUN_STARTED', threadId: conversationId, runId: 't' },
+        {
+          type: 'RUN_ERROR',
+          runId: 't',
+          code: 'TOO_LONG',
+          message: 'This chat has grown too long.',
+        },
+      ),
+    )
+    render(<ChatView conversationId={conversationId} initialMessages={[]} />)
+    send('Flats in Lekki')
+    await screen.findByText(/This chat has grown too long/)
+    expect(screen.getByText('New chat')).toBeTruthy()
+  })
+
+  it('a network failure says so', async () => {
+    vi.mocked(globalThis.fetch).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    render(<ChatView conversationId={conversationId} initialMessages={[]} />)
+    send('Flats in Lekki')
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'Lost the connection to Realyze',
+    )
+  })
+
   it('shows at most three cards inline, and a link to all of them', () => {
     const ids = ['l1', 'l2', 'l3', 'l4', 'l5']
     const found = {

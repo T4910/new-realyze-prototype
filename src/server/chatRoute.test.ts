@@ -218,7 +218,11 @@ describe('/api/chat', () => {
     agent.scripts.push([started, failed])
     const res = await handleChat(request())
     const out = await events(res)
-    expect(out.at(-1)).toMatchObject({ type: 'RUN_ERROR', code: 'KEY_FAILED' })
+    expect(out.at(-1)).toMatchObject({
+      type: 'RUN_ERROR',
+      code: 'KEY_FAILED',
+      message: 'OpenAI rejected your key. It may have been revoked or mistyped.',
+    })
     expect(called('chat:chargeTurn')).toEqual([])
     expect(called('chat:refundTurn')).toHaveLength(1)
     expect(agent.runs).toHaveLength(1)
@@ -255,6 +259,20 @@ describe('/api/chat', () => {
     const res = await handleChat(request())
     expect(res.status).toBe(500)
     expect(called('chat:beginTurn')).toEqual([])
+  })
+
+  it("our key failing says it's our problem and refunds, without the provider's words", async () => {
+    agent.scripts.push([
+      started,
+      {
+        type: 'RUN_ERROR',
+        code: '400',
+        message: 'Your credit balance is too low to access the Anthropic API.',
+      },
+    ])
+    const out = await events(await handleChat(request()))
+    expect(out.at(-1)).toMatchObject({ type: 'RUN_ERROR', code: 'SERVICE_UNAVAILABLE' })
+    expect(String(out.at(-1)?.message)).not.toContain('credit balance')
   })
 
   it('"Continue on credits" skips the key lookup and pays with credits', async () => {

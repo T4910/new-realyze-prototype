@@ -23,6 +23,7 @@ import {
 } from '#/server/agent'
 import type { TurnCallbacks } from '#/server/agent'
 import { errorStream, withKeyFallback } from '#/server/keyFallback'
+import { explainErrors, ourKeyError, ownKeyError } from '#/server/chatErrors'
 
 export const Route = createFileRoute('/api/chat')({
   server: { handlers: { POST: ({ request }) => handleChat(request) } },
@@ -155,15 +156,14 @@ export async function handleChat(request: Request) {
   const onCredits: TurnCallbacks = {
     onFinish,
     onError: async (error) => {
-      console.error('[chat] the model call failed:', error)
+      console.error('[chat] the model call on our key failed:', error)
       await giveBack()
     },
   }
+  // A turn on our key; its failures are explained without the provider's own words.
+  const onOurKey = () => explainErrors(runAgent({ ...base, callbacks: onCredits }), ourKeyError)
 
-  if (!userKey)
-    return toServerSentEventsResponse(runAgent({ ...base, callbacks: onCredits }), {
-      abortController,
-    })
+  if (!userKey) return toServerSentEventsResponse(onOurKey(), { abortController })
 
   const key = userKey
   const label = PROVIDER_INFO[key.provider].label
@@ -181,7 +181,7 @@ export async function handleChat(request: Request) {
         return errorStream({ ...failure, code, message })
       }
       if (key.onFailure === 'ask' || !ourKeyConfigured()) {
-        return ask('KEY_FAILED', `Your ${label} key failed: ${failure.message ?? 'no reply'}.`)
+        return ask('KEY_FAILED', ownKeyError(label, failure))
       }
       try {
         await convex.mutation(api.chat.chargeTurn, { secret, messageId: turn.messageId })
@@ -191,16 +191,21 @@ export async function handleChat(request: Request) {
         return ask(
           code === 'INSUFFICIENT_CREDITS' ? 'INSUFFICIENT_CREDITS' : 'KEY_FAILED',
           code === 'INSUFFICIENT_CREDITS'
-            ? `Your ${label} key failed, and you don't have enough credits to continue.`
-            : `Your ${label} key failed: ${failure.message ?? 'no reply'}.`,
+            ? `${ownKeyError(label, failure)} You don't have enough credits to continue without it.`
+            : ownKeyError(label, failure),
         )
       }
-      return runAgent({ ...base, callbacks: onCredits })
+      return onOurKey()
     },
     afterReply: async (failure) => {
       console.error(`[chat] the user's ${label} key failed mid-reply:`, failure.message)
       await giveBack()
     },
   })
-  return toServerSentEventsResponse(stream, { abortController })
+  // A failure mid-reply on their key still says which key and why.
+  const explained = explainErrors(stream, (failure) => ({
+    code: 'KEY_FAILED',
+    message: ownKeyError(label, failure),
+  }))
+  return toServerSentEventsResponse(explained, { abortController })
 }

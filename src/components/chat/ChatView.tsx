@@ -45,7 +45,9 @@ export function ChatView({
     // The hook's `error` keeps neither the HTTP status nor a stream error's code.
     onError: (e) => {
       const { status, code } = e as { status?: number; code?: string }
-      setFailure({ status, code })
+      // No response at all, or the connection dropped mid-reply.
+      const lost = e.name === 'StreamReadError' || e instanceof TypeError
+      setFailure({ status, code, lost })
     },
     // One message on credits; the next tries the user's key again.
     onFinish: () => setOnCredits(false),
@@ -218,10 +220,21 @@ function InlineCards({
   )
 }
 
-type ChatFailure = { status?: number; code?: string }
+type ChatFailure = { status?: number; code?: string; lost?: boolean }
+
+/** Stream error codes whose message the server wrote for the user. */
+const SERVER_EXPLAINED = new Set(['SERVICE_UNAVAILABLE', 'BUSY', 'REPLY_FAILED'])
+
+function TryAgain({ onRetry, lower = false }: { onRetry: () => void; lower?: boolean }) {
+  return (
+    <button type="button" className="font-bold underline" onClick={onRetry}>
+      {lower ? 'try again' : 'Try again'}
+    </button>
+  )
+}
 
 function ChatError({
-  failure: { status, code },
+  failure: { status, code, lost },
   message,
   onRetry,
   onContinueOnCredits,
@@ -264,17 +277,45 @@ function ChatError({
         to keep chatting.
       </>
     )
+  } else if (code === 'TOO_LONG') {
+    body = (
+      <>
+        {message}{' '}
+        <Link to="/c/new" className="font-bold underline">
+          New chat
+        </Link>
+      </>
+    )
+  } else if (code && SERVER_EXPLAINED.has(code)) {
+    // The server wrote these for the user (see src/server/chatErrors.ts).
+    body = (
+      <>
+        {message} <TryAgain onRetry={onRetry} />
+      </>
+    )
   } else if (status === 401) {
     body = 'Your session has ended. Sign in again to keep chatting.'
   } else if (status === 501) {
     body = "Chat isn't set up on this server yet."
+  } else if (status === 404) {
+    body = 'This chat no longer exists. Start a new one from the sidebar.'
+  } else if (status !== undefined && status >= 500) {
+    body = (
+      <>
+        Something went wrong on our side. <TryAgain onRetry={onRetry} />
+      </>
+    )
+  } else if (lost) {
+    body = (
+      <>
+        Lost the connection to Realyze. Check your internet, then{' '}
+        <TryAgain onRetry={onRetry} lower />.
+      </>
+    )
   } else {
     body = (
       <>
-        The reply failed.{' '}
-        <button type="button" className="font-bold underline" onClick={onRetry}>
-          Try again
-        </button>
+        The reply failed. <TryAgain onRetry={onRetry} />
       </>
     )
   }
