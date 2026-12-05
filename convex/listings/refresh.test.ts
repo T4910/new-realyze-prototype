@@ -130,6 +130,13 @@ describe('refresh', () => {
     expect(s.listing.lastRefreshedAt).toBeUndefined()
   })
 
+  it("when our scraping provider is down, suggests the user's own key", async () => {
+    const { as, listingId } = await setup()
+    stubFirecrawl(402)
+    const res = await as.action(api.listings.refresh.refresh, { listingId })
+    expect(res).toMatchObject({ status: 'failed', addOwnKey: true })
+  })
+
   it('needs a signed-in user', async () => {
     const { t, listingId } = await setup()
     stubFirecrawl()

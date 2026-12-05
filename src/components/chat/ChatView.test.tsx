@@ -117,25 +117,24 @@ describe('chat view', () => {
     expect(server.bodies).toHaveLength(2)
   })
 
-  it("shows the server's explanation, with Try again", async () => {
+  it('when our AI provider is down, points to adding your own key', async () => {
     server.responses.push(
       sse(
         { type: 'RUN_STARTED', threadId: conversationId, runId: 'b' },
         {
           type: 'RUN_ERROR',
           runId: 'b',
-          code: 'BUSY',
-          message:
-            "The AI service is busy right now. You weren't charged. Wait a moment and try again.",
+          code: 'SERVICE_UNAVAILABLE',
+          message: "Our AI provider isn't working right now. You weren't charged.",
         },
       ),
     )
     render(<ChatView conversationId={conversationId} initialMessages={[]} />)
     send('Flats in Lekki')
     const alert = await screen.findByRole('alert')
-    expect(alert.textContent).toContain('The AI service is busy right now.')
-    expect(alert.textContent).not.toContain('The reply failed')
-    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
+    expect(alert.textContent).toContain("Our AI provider isn't working right now.")
+    expect(screen.getByText('Add your own AI key')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'try again' })).toBeTruthy()
   })
 
   it('a chat too long to read points to a new chat', async () => {

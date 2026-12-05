@@ -30,7 +30,7 @@ describe('messages', () => {
   it("our key's billing problem never reads like the user's credits", () => {
     const { code, message } = ourKeyError(anthropicBroke)
     expect(code).toBe('SERVICE_UNAVAILABLE')
-    expect(message).toContain('not with your account')
+    expect(message).toContain('adding your own AI key')
     expect(message).not.toMatch(/credit balance|Anthropic/i)
   })
 
@@ -56,7 +56,7 @@ describe('explainErrors', () => {
     for await (const c of explainErrors(source(), ourKeyError)) out.push(c)
     expect(out.map((c) => ('code' in c ? c.code : c.type))).toEqual([
       'TEXT_MESSAGE_CONTENT',
-      'BUSY',
+      'SERVICE_UNAVAILABLE',
       'KEY_FAILED',
       'aborted',
     ])

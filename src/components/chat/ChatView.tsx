@@ -223,13 +223,26 @@ function InlineCards({
 type ChatFailure = { status?: number; code?: string; lost?: boolean }
 
 /** Stream error codes whose message the server wrote for the user. */
-const SERVER_EXPLAINED = new Set(['SERVICE_UNAVAILABLE', 'BUSY', 'REPLY_FAILED'])
+const SERVER_EXPLAINED = new Set(['REPLY_FAILED'])
 
 function TryAgain({ onRetry, lower = false }: { onRetry: () => void; lower?: boolean }) {
   return (
     <button type="button" className="font-bold underline" onClick={onRetry}>
       {lower ? 'try again' : 'Try again'}
     </button>
+  )
+}
+
+/** A link to Settings → Providers, where the user adds their own key. */
+function AddOwnKey({ children }: { children: React.ReactNode }) {
+  return (
+    <Link
+      to="."
+      search={(s) => ({ ...s, settings: 'providers' as const })}
+      className="font-bold underline"
+    >
+      {children}
+    </Link>
   )
 }
 
@@ -286,6 +299,14 @@ function ChatError({
         </Link>
       </>
     )
+  } else if (code === 'SERVICE_UNAVAILABLE') {
+    // Our AI provider is down; the user's own key still works.
+    body = (
+      <>
+        {message} <AddOwnKey>Add your own AI key</AddOwnKey> or <TryAgain onRetry={onRetry} lower />
+        .
+      </>
+    )
   } else if (code && SERVER_EXPLAINED.has(code)) {
     // The server wrote these for the user (see src/server/chatErrors.ts).
     body = (
@@ -296,7 +317,12 @@ function ChatError({
   } else if (status === 401) {
     body = 'Your session has ended. Sign in again to keep chatting.'
   } else if (status === 501) {
-    body = "Chat isn't set up on this server yet."
+    body = (
+      <>
+        Our AI provider isn't available right now. You can chat with{' '}
+        <AddOwnKey>your own AI key</AddOwnKey> instead.
+      </>
+    )
   } else if (status === 404) {
     body = 'This chat no longer exists. Start a new one from the sidebar.'
   } else if (status !== undefined && status >= 500) {

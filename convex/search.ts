@@ -6,6 +6,7 @@ import type { Doc, Id } from './_generated/dataModel'
 import { action, internalQuery, query } from './_generated/server'
 import type { QueryCtx } from './_generated/server'
 import type { ScrapeSearchPageResult } from './listings/pipeline'
+import { scraperDown } from './listings/pipeline'
 import { getViewer, requireUser } from './lib/auth'
 import { requireServerSecret } from './lib/serverSecret'
 import { scrapeSearchPageJob } from './scraping/jobs'
@@ -288,7 +289,10 @@ export const liveSearch = action({
       return {
         ok: false,
         site: config.host,
-        reason: `${config.name} could not be searched (${result.error.kind})`,
+        reason:
+          !userKey && scraperDown(result.error)
+            ? `Our scraping provider isn't working right now, so ${config.name} couldn't be searched live. The user can add their own scraper key in Settings → Providers to search live.`
+            : `${config.name} could not be searched (${result.error.kind})`,
       }
     }
     const listings = await ctx.runQuery(internal.search.summaries, { ids: result.listingIds })

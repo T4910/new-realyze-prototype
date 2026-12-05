@@ -15,7 +15,6 @@ export const CHAT_ERROR_CODES = [
   'KEY_FAILED',
   'INSUFFICIENT_CREDITS',
   'SERVICE_UNAVAILABLE',
-  'BUSY',
   'TOO_LONG',
   'REPLY_FAILED',
 ] as const
@@ -59,20 +58,20 @@ export function classifyFailure({ message = '', code }: ModelFailure): FailureKi
 
 const NOT_CHARGED = "You weren't charged."
 
-/** What to tell the user when the model failed on our key (a message paid with credits). */
+/**
+ * What to tell the user when the model failed on our key (a message paid with
+ * credits). Any failure of our AI provider points to the user's own key, which
+ * works while ours is down.
+ */
 export function ourKeyError(failure: ModelFailure): { code: ChatErrorCode; message: string } {
   switch (classifyFailure(failure)) {
     case 'rejected':
     case 'billing':
-      return {
-        code: 'SERVICE_UNAVAILABLE',
-        message: `Chat is unavailable right now because of a problem on our side, not with your account. ${NOT_CHARGED} Please try again later.`,
-      }
     case 'rate_limit':
     case 'busy':
       return {
-        code: 'BUSY',
-        message: `The AI service is busy right now. ${NOT_CHARGED} Wait a moment and try again.`,
+        code: 'SERVICE_UNAVAILABLE',
+        message: `Our AI provider isn't working right now. ${NOT_CHARGED} You can keep chatting by adding your own AI key, or try again later.`,
       }
     case 'too_long':
       return {

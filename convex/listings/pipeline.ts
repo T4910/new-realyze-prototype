@@ -22,6 +22,16 @@ const vUserKey = v.optional(
 
 export type PipelineError = { kind: string; message: string; configuration: boolean }
 
+/**
+ * Whether a failure was our scraping provider's (missing, rejected or out of
+ * credit key, its own errors, rate limit or timeout), which the user's own
+ * scraper key would get around. Extraction always runs on our AI, so its
+ * failures don't count.
+ */
+export function scraperDown(error: PipelineError): boolean {
+  return ['provider_error', 'rate_limited', 'timeout'].includes(error.kind)
+}
+
 export type ScrapeListingResult =
   | { ok: true; listingId: Id<'listings'>; created: boolean; changed: boolean }
   | { ok: false; error: PipelineError }

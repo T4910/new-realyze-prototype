@@ -123,6 +123,7 @@ function FavoriteRow({ f, now }: { f: Favorite; now: number }) {
   const remove = useConvexMutation(api.favorites.remove)
   const refresh = useAction(api.listings.refresh.refresh)
   const [note, setNote] = useState<string | null>(null)
+  const [addOwnKey, setAddOwnKey] = useState(false)
   const [busy, setBusy] = useState(false)
   const before = f.firstPrice?.amount
   const current = f.price.amount
@@ -135,6 +136,7 @@ function FavoriteRow({ f, now }: { f: Favorite; now: number }) {
   async function run(fn: () => Promise<unknown>) {
     setBusy(true)
     setNote(null)
+    setAddOwnKey(false)
     try {
       await fn()
     } catch (e) {
@@ -163,6 +165,14 @@ function FavoriteRow({ f, now }: { f: Favorite; now: number }) {
         {note && (
           <p className="m-0 text-xs" role="status">
             {note}
+            {addOwnKey && (
+              <>
+                {' '}
+                <Link to="." search={{ settings: 'providers' }} className="font-bold underline">
+                  Add a scraper key
+                </Link>
+              </>
+            )}
           </p>
         )}
       </td>
@@ -222,6 +232,7 @@ function FavoriteRow({ f, now }: { f: Favorite; now: number }) {
             onClick={() =>
               run(async () => {
                 const res = await refresh({ listingId: f.listingId })
+                setAddOwnKey(res.status === 'failed' && !!res.addOwnKey)
                 setNote(
                   res.status === 'refreshed'
                     ? res.changed
