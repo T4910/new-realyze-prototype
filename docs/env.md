@@ -5,6 +5,8 @@ Two places hold configuration:
 - **`.env.local`**, read by the TanStack Start server and the browser bundle (`VITE_*`).
 - **The Convex deployment**, set with `npx convex env set NAME value` or in the Convex dashboard. Convex functions only see these.
 
+In development you can keep everything in `.env.local` (copy `.env.example`): fill the values, then run `pnpm env:push`. It copies every non-empty Convex variable to the deployment named by `CONVEX_DEPLOYMENT`, through a temporary file, and skips empty ones, so nothing already set on Convex is cleared. `pnpm env:push --dry-run` lists the names it would send.
+
 Nothing fails at import time when a key is missing. The feature that needs it throws a clear error when it is used.
 
 ## `.env.local`

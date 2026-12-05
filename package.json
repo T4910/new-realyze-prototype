@@ -14,7 +14,8 @@
     "lint:fix": "vp lint --fix",
     "fmt": "vp fmt",
     "fmt:check": "vp fmt --check",
-    "check": "vp check"
+    "check": "vp check",
+    "env:push": "node scripts/push-convex-env.mjs"
   },
   "dependencies": {
     "@convex-dev/better-auth": "0.13.1",
