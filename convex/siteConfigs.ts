@@ -4,6 +4,7 @@ import type { MutationCtx } from './_generated/server'
 import { siteBackoffMs } from './scraping/backoff'
 import { BLOCKS_BEFORE_FALLBACK, SITE_SEEDS } from './scraping/sites'
 import { vScrapeProvider } from './validators'
+import type { ScrapeProvider } from './validators'
 
 export const getByHost = internalQuery({
   args: { host: v.string() },
@@ -46,7 +47,7 @@ export const seedSites = internalMutation({
 export type ScrapeOutcome = 'success' | 'blocked' | 'failure'
 
 /**
- * Records one scrape result for a site.
+ * Records one scrape result for a site, and logs the attempt.
  * - Two `blocked` results in a row on the primary provider switch the site to
  *   its fallback provider (sticky until an admin resets it).
  * - Any success resets both counters and ends any back-off.
@@ -57,9 +58,11 @@ export type ScrapeOutcome = 'success' | 'blocked' | 'failure'
 export async function recordSiteOutcome(
   ctx: MutationCtx,
   host: string,
-  provider: string,
+  provider: ScrapeProvider,
   outcome: ScrapeOutcome,
+  payer: 'system' | 'user_key' = 'system',
 ) {
+  await ctx.db.insert('scrapeAttempts', { siteHost: host, provider, outcome, payer })
   const site = await ctx.db
     .query('siteConfigs')
     .withIndex('by_host', (q) => q.eq('host', host))
@@ -108,6 +111,8 @@ export const recordOutcome = internalMutation({
     host: v.string(),
     provider: vScrapeProvider,
     outcome: v.union(v.literal('success'), v.literal('blocked'), v.literal('failure')),
+    payer: v.optional(v.union(v.literal('system'), v.literal('user_key'))),
   },
-  handler: (ctx, { host, provider, outcome }) => recordSiteOutcome(ctx, host, provider, outcome),
+  handler: (ctx, { host, provider, outcome, payer }) =>
+    recordSiteOutcome(ctx, host, provider, outcome, payer),
 })

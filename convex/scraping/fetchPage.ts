@@ -68,6 +68,7 @@ export async function fetchPage(
       host,
       provider,
       outcome: 'success',
+      payer: userKey ? 'user_key' : 'system',
     })
     return page
   } catch (error) {
@@ -75,10 +76,12 @@ export async function fetchPage(
     // A missing key is our configuration problem, not a signal about the site.
     if (error.configuration) throw error
     const outcome = error.kind === 'blocked' ? 'blocked' : 'failure'
+    const usedUserKey = opts.userKey?.provider === provider
     const { switchedToFallback } = await ctx.runMutation(internal.siteConfigs.recordOutcome, {
       host,
       provider,
       outcome,
+      payer: usedUserKey ? 'user_key' : 'system',
     })
     if (switchedToFallback && site.fallbackProvider && !opts.provider) {
       // A user key only applies when it matches the fallback provider.

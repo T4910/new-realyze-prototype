@@ -184,6 +184,17 @@ export default defineSchema({
     lastScrapedAt: v.optional(v.number()),
   }).index('by_host', ['host']),
 
+  /** One row per scrape attempt, for the admin page's success rates and spend. Kept 31 days. */
+  scrapeAttempts: defineTable({
+    siteHost: v.string(),
+    provider: vScrapeProvider,
+    outcome: v.union(v.literal('success'), v.literal('blocked'), v.literal('failure')),
+    /** Whose quota paid: ours, or the user's own scraper key. */
+    payer: v.union(v.literal('system'), v.literal('user_key')),
+  })
+    .index('by_site', ['siteHost'])
+    .index('by_provider', ['provider']),
+
   rawPages: defineTable({
     listingId: v.optional(v.id('listings')),
     searchPageId: v.optional(v.id('searchPages')),

@@ -372,6 +372,14 @@ Delivers `/admin`, which only admins can open; for anyone else, the server rejec
 - **Storage use** against the budget.
 - **Scraping spend:** pages per provider over 30 days, multiplied by each provider's price per page, which is set in config.
 
+How it is built:
+
+- `convex/admin.ts` holds the page's queries (`sites`, `recentJobs`, `duplicatePairs`, `storage`, `scrapingSpend`) and `updateSite`. Each starts with `requireAdmin`. Overrides use `duplicates.adminDecide`.
+- Every scrape result is logged in `scrapeAttempts` (site, provider, outcome, and whether a user's own key paid) by `recordSiteOutcome`. Success rates and spend come from it. A daily cron (`admin.pruneScrapeAttempts`) deletes rows older than 31 days.
+- Spend counts successful pages paid by us, times `PROVIDER_PRICE_PER_PAGE_USD` in `convex/shared/pricing.ts`.
+- `updateSite` takes TTLs in milliseconds (the page edits hours). `null` goes back to the default; windows under 15 minutes, or a hard limit under the listing window, are refused. `resetFallback` returns a site to its primary provider and ends any back-off.
+- `/admin` shows a notice instead of the page for non-admins; the server refuses them anyway.
+
 Acceptance:
 
 1. A test shows that every admin query and mutation throws for a non-admin user.
