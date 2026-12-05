@@ -281,6 +281,12 @@ export default defineSchema({
      * from at most 5,000 votes) are recounted before a vote changes them.
      */
     countsVersion: v.optional(v.number()),
+    /**
+     * While an older pair is being recounted in batches: the creation time of
+     * the last vote counted, and the totals so far. Votes until then change
+     * these, not `yes`/`no`, and the status waits for the result.
+     */
+    recount: v.optional(v.object({ after: v.number(), yes: v.number(), no: v.number() })),
   })
     .index('by_pair', ['listingA', 'listingB'])
     .index('by_listingA_status', ['listingA', 'status'])

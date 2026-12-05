@@ -238,12 +238,15 @@ describe('duplicate voting', () => {
     return { pairId: pair._id, users }
   }
 
-  it('an older pair is recounted from every vote before a vote changes it', async () => {
+  it('an older pair is recounted from every vote when it next gets a vote', async () => {
     const t = newTest()
     // 3 Same and 3 Different, but the stored totals missed one Different.
     const { pairId } = await legacyPair(t, 3, 3, { yes: 3, no: 2 })
+    vi.useFakeTimers()
     const [late] = await voters(t, 1, true, 'late')
     await late.mutation(api.duplicates.vote, { pairId, same: true })
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
+    vi.useRealTimers()
     expect(await t.run((ctx) => ctx.db.get(pairId))).toMatchObject({
       yes: 4,
       no: 3,
@@ -254,8 +257,66 @@ describe('duplicate voting', () => {
   it('changing a vote the old totals missed never makes a count negative', async () => {
     const t = newTest()
     const { pairId, users } = await legacyPair(t, 2, 1, { yes: 2, no: 0 })
+    vi.useFakeTimers()
     await users[2].mutation(api.duplicates.vote, { pairId, same: true })
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
+    vi.useRealTimers()
     expect(await t.run((ctx) => ctx.db.get(pairId))).toMatchObject({ yes: 3, no: 0 })
+  })
+
+  it('a recount runs in batches, and votes changed while it runs are counted once', async () => {
+    const t = newTest()
+    const { pair } = await suggestedPair(t)
+    const n = 2_500 // more than one recount batch
+    const ids = await t.run(async (ctx) => {
+      const out = []
+      for (let i = 0; i < n; i++) {
+        const userId = await ctx.db.insert('users', {
+          authId: `bulk-${i}`,
+          email: `bulk-${i}@example.com`,
+          role: 'user',
+          credits: 0,
+          createdAt: Date.now() - 2 * DAY,
+          conversationCount: 1,
+        })
+        // The first 1,500 said Same, the rest Different; old totals missed most.
+        await ctx.db.insert('duplicateVotes', {
+          pairId: pair._id,
+          userId,
+          same: i < 1500,
+          eligible: true,
+        })
+        out.push(userId)
+      }
+      await ctx.db.patch(pair._id, {
+        yes: 1500,
+        no: 0,
+        countsVersion: undefined,
+        recount: { after: -1, yes: 0, no: 0 },
+      })
+      return out
+    })
+    vi.useFakeTimers()
+    await t.mutation(internal.duplicates.recountStep, { pairId: pair._id }) // first batch only
+    // While it runs: a counted vote flips, a not-yet-counted one flips, and a new one arrives.
+    await t
+      .withIdentity({ subject: 'bulk-0' })
+      .mutation(api.duplicates.vote, { pairId: pair._id, same: false })
+    await t
+      .withIdentity({ subject: `bulk-${n - 1}` })
+      .mutation(api.duplicates.vote, { pairId: pair._id, same: true })
+    const [late] = await voters(t, 1, true, 'late')
+    await late.mutation(api.duplicates.vote, { pairId: pair._id, same: true })
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
+    vi.useRealTimers()
+    expect(ids).toHaveLength(n)
+    // Same: 1,500 - 1 + 1 + 1; Different: 1,000 + 1 - 1.
+    expect(await t.run((ctx) => ctx.db.get(pair._id))).toMatchObject({
+      yes: 1501,
+      no: 1000,
+      countsVersion: 2,
+    })
+    expect((await t.run((ctx) => ctx.db.get(pair._id)))!.recount).toBeUndefined()
   })
 
   it('the one-off recount fixes older totals and the decisions made on them', async () => {
@@ -517,6 +578,7 @@ describe('listing groups', () => {
         status: 'suggested',
         yes: 0,
         no: 0,
+        countsVersion: 2,
       }),
     )
     const { userId, as: adminAs } = await signedIn(t, 'admin-cap')

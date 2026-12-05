@@ -144,45 +144,60 @@ export function statusFromVotes(current: PairStatus, yes: number, no: number): P
 
 /** Pairs at this version keep exact running counts. */
 const COUNTS_VERSION = 2
-/** Most votes one recount reads in its transaction. */
-const RECOUNT_LIMIT = 15_000
+/** Votes one recount step reads. */
+const RECOUNT_BATCH = 2000
+/** Pairs one `recountVoteTotals` page starts recounts for. */
+const RECOUNT_PAIRS_PAGE = 50
 
-/** Counts every eligible vote on a pair, in one transaction, and marks its totals exact. */
-async function recount(ctx: MutationCtx, pairId: Id<'listingDuplicates'>) {
-  const votes = await ctx.db
-    .query('duplicateVotes')
-    .withIndex('by_pair', (q) => q.eq('pairId', pairId))
-    .take(RECOUNT_LIMIT + 1)
-  if (votes.length > RECOUNT_LIMIT) {
-    throw new Error(`Pair ${pairId} has more than ${RECOUNT_LIMIT} votes to recount`)
-  }
-  let yes = 0
-  let no = 0
-  for (const vote of votes) {
-    if (!vote.eligible) continue
-    if (vote.same) yes++
-    else no++
-  }
-  await ctx.db.patch(pairId, { yes, no, countsVersion: COUNTS_VERSION })
-  return { yes, no }
+/** Starts recounting an older pair's votes in batches, unless one is running or it is exact. */
+async function startRecount(ctx: MutationCtx, pair: Doc<'listingDuplicates'>) {
+  if (pair.countsVersion === COUNTS_VERSION || pair.recount) return
+  await ctx.db.patch(pair._id, { recount: { after: -1, yes: 0, no: 0 } })
+  await ctx.scheduler.runAfter(0, internal.duplicates.recountStep, { pairId: pair._id })
 }
 
 /**
- * One-off, after deploying running counts: recounts every older pair's votes
- * and re-decides its status from them (an admin override still stands).
- * Pages through the pairs, one transaction per page.
+ * Counts the next batch of an older pair's votes, oldest first. When it has
+ * counted them all, the totals become exact running counts and the status is
+ * decided from them (an admin override still stands).
+ */
+export const recountStep = internalMutation({
+  args: { pairId: v.id('listingDuplicates') },
+  handler: async (ctx, { pairId }) => {
+    const pair = await ctx.db.get(pairId)
+    if (!pair?.recount) return
+    const { after } = pair.recount
+    let { yes, no } = pair.recount
+    const votes = await ctx.db
+      .query('duplicateVotes')
+      .withIndex('by_pair', (q) => q.eq('pairId', pairId).gt('_creationTime', after))
+      .take(RECOUNT_BATCH)
+    for (const vote of votes) {
+      if (!vote.eligible) continue
+      if (vote.same) yes++
+      else no++
+    }
+    if (votes.length === RECOUNT_BATCH) {
+      await ctx.db.patch(pairId, { recount: { after: votes.at(-1)!._creationTime, yes, no } })
+      await ctx.scheduler.runAfter(0, internal.duplicates.recountStep, { pairId })
+      return
+    }
+    await ctx.db.patch(pairId, { yes, no, countsVersion: COUNTS_VERSION, recount: undefined })
+    if (!pair.overriddenBy) await setStatus(ctx, pair, statusFromVotes(pair.status, yes, no))
+  },
+})
+
+/**
+ * One-off, after deploying running counts: starts a recount for every older
+ * pair. Each recount runs in its own batches.
  */
 export const recountVoteTotals = internalMutation({
   args: { cursor: v.optional(v.union(v.string(), v.null())) },
   handler: async (ctx, { cursor }) => {
     const page = await ctx.db
       .query('listingDuplicates')
-      .paginate({ cursor: cursor ?? null, numItems: 20 })
-    for (const pair of page.page) {
-      if (pair.countsVersion === COUNTS_VERSION) continue
-      const { yes, no } = await recount(ctx, pair._id)
-      if (!pair.overriddenBy) await setStatus(ctx, pair, statusFromVotes(pair.status, yes, no))
-    }
+      .paginate({ cursor: cursor ?? null, numItems: RECOUNT_PAIRS_PAGE })
+    for (const pair of page.page) await startRecount(ctx, pair)
     if (!page.isDone) {
       await ctx.scheduler.runAfter(0, internal.duplicates.recountVoteTotals, {
         cursor: page.continueCursor,
@@ -191,14 +206,41 @@ export const recountVoteTotals = internalMutation({
   },
 })
 
+/**
+ * Where a vote's change is counted. An exact pair: its totals. A pair being
+ * recounted: the recount's totals, for votes it has already passed (later
+ * ones it reads as they are). An older pair not yet recounted: nowhere, as
+ * its recount will read every vote.
+ */
+function tallyOf(pair: Doc<'listingDuplicates'>) {
+  const exact = pair.countsVersion === COUNTS_VERSION
+  const totals = exact ? { yes: pair.yes, no: pair.no } : pair.recount ? { ...pair.recount } : null
+  return {
+    totals,
+    exact,
+    add(vote: { same: boolean; _creationTime?: number }, by: 1 | -1) {
+      if (!totals) return
+      if (
+        !exact &&
+        (vote._creationTime === undefined || vote._creationTime > pair.recount!.after)
+      ) {
+        return
+      }
+      if (vote.same) totals.yes += by
+      else totals.no += by
+    },
+  }
+}
+
 /** Waiting (ineligible) votes re-checked per vote on a pair. */
 const RECHECK_BATCH = 100
 
 /**
- * Applies one user's vote to a pair's running counts, which are kept exact
- * however many votes there are. Votes saved while their account was too new
- * wait; each vote re-checks the `RECHECK_BATCH` least recently checked of
- * them, and counts any whose account now qualifies.
+ * Saves one user's vote and applies it to the pair's counts, which are kept
+ * exact however many votes there are. Votes saved while their account was too
+ * new wait; each vote re-checks the `RECHECK_BATCH` least recently checked of
+ * them, and counts any whose account now qualifies. Returns the new exact
+ * totals, or null while an older pair's recount runs (the recount decides).
  */
 async function countVote(
   ctx: MutationCtx,
@@ -208,22 +250,19 @@ async function countVote(
   eligible: boolean,
 ) {
   const now = Date.now()
-  // Totals saved before running counts may have missed votes: count them all first.
-  let { yes, no } = pair.countsVersion === COUNTS_VERSION ? pair : await recount(ctx, pair._id)
+  // Totals saved before running counts may have missed votes: recount them all.
+  await startRecount(ctx, pair)
+  const current = (await ctx.db.get(pair._id))!
+  const tally = tallyOf(current)
   const existing = await ctx.db
     .query('duplicateVotes')
     .withIndex('by_pair_user', (q) => q.eq('pairId', pair._id).eq('userId', userId))
     .unique()
-  if (existing?.eligible) {
-    if (existing.same) yes--
-    else no--
-  }
-  if (eligible) {
-    if (same) yes++
-    else no++
-  }
-  if (existing) await ctx.db.patch(existing._id, { same, eligible, checkedAt: now })
-  else
+  if (existing) {
+    if (existing.eligible) tally.add(existing, -1)
+    if (eligible) tally.add({ same, _creationTime: existing._creationTime }, 1)
+    await ctx.db.patch(existing._id, { same, eligible, checkedAt: now })
+  } else {
     await ctx.db.insert('duplicateVotes', {
       pairId: pair._id,
       userId,
@@ -231,23 +270,31 @@ async function countVote(
       eligible,
       checkedAt: now,
     })
+    // A new vote comes after everything a recount has passed, so it reads it.
+    if (eligible && tally.exact) tally.add({ same }, 1)
+  }
 
   const waiting = await ctx.db
     .query('duplicateVotes')
     .withIndex('by_pair_waiting', (q) => q.eq('pairId', pair._id).eq('eligible', false))
     .take(RECHECK_BATCH)
   for (const vote of waiting) {
-    if (vote.userId === userId) continue // just counted above
+    if (vote.userId === userId) continue // just handled above
     const voter = await ctx.db.get(vote.userId)
     if (voter && isEligibleVoter(voter, now)) {
       await ctx.db.patch(vote._id, { eligible: true, checkedAt: now })
-      if (vote.same) yes++
-      else no++
+      tally.add(vote, 1)
     } else {
       await ctx.db.patch(vote._id, { checkedAt: now })
     }
   }
-  return { yes, no }
+  if (!tally.totals) return null
+  if (tally.exact) {
+    await ctx.db.patch(pair._id, tally.totals)
+    return tally.totals
+  }
+  await ctx.db.patch(pair._id, { recount: { ...current.recount!, ...tally.totals } })
+  return null
 }
 
 /**
@@ -297,10 +344,11 @@ export const vote = mutation({
     const pair = await ctx.db.get(pairId)
     if (!pair) throw new ConvexError({ code: 'NOT_FOUND', message: 'Pair not found' })
     const eligible = isEligibleVoter(user, Date.now())
-    const { yes, no } = await countVote(ctx, pair, user._id, same, eligible)
-    await ctx.db.patch(pairId, { yes, no })
-    // An admin's decision stands until an admin clears it.
-    if (!pair.overriddenBy) await setStatus(ctx, pair, statusFromVotes(pair.status, yes, no))
+    const totals = await countVote(ctx, pair, user._id, same, eligible)
+    // An admin's decision stands until an admin clears it; a recount decides when it ends.
+    if (totals && !pair.overriddenBy) {
+      await setStatus(ctx, pair, statusFromVotes(pair.status, totals.yes, totals.no))
+    }
     return { eligible }
   },
 })
@@ -317,6 +365,12 @@ export const adminDecide = mutation({
     if (!pair) throw new ConvexError({ code: 'NOT_FOUND', message: 'Pair not found' })
     if (status === 'suggested') {
       await ctx.db.patch(pairId, { overriddenBy: undefined })
+      if (pair.countsVersion !== COUNTS_VERSION) {
+        // Older totals may be short: reopen it and let the recount decide.
+        await setStatus(ctx, pair, 'suggested')
+        await startRecount(ctx, pair)
+        return
+      }
       await setStatus(ctx, pair, statusFromVotes('suggested', pair.yes, pair.no))
       return
     }
