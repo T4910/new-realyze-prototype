@@ -42,3 +42,13 @@ Nothing fails at import time when a key is missing. The feature that needs it th
 | `CREDENTIALS_MASTER_KEY`                   | 13    | user keys      | 32 random bytes, base64. `openssl rand -base64 32`                                                   |
 | `OPENROUTER_ENABLED`                       | 13    | user keys      | `true` shows "Connect with OpenRouter".                                                              |
 | `OPENAI_CHATGPT_CLIENT_ID`                 | 13    | user keys      | Reserved: Sign in with ChatGPT stays "coming soon" until it is built, even when set.                 |
+
+## Production (Vercel)
+
+The app is hosted on Vercel (built with Nitro) and talks to the production Convex deployment. Gitignored `.env.production.local` holds the production values.
+
+- Vercel project variables: `VITE_CONVEX_URL`, `VITE_CONVEX_SITE_URL`, `VITE_SITE_URL`, `ANTHROPIC_API_KEY`, `CHAT_SERVER_SECRET` (same value as on production Convex), and `CONVEX_DEPLOY_KEY` (a production deploy key from the Convex dashboard, Production environment only).
+- `vercel.json` sets the build. A production build runs `npx convex deploy --cmd 'pnpm build'`, which deploys Convex functions first and builds the app against that deployment's URL. Preview builds only build the app, against the production Convex URL, and never deploy functions.
+- Convex production variables are set with `npx convex env set --prod NAME value`. `pnpm env:push` only targets the development deployment.
+- After the first production deploy, run `npx convex run --prod siteConfigs:seedSites '{}'` once.
+- Set the Paystack webhook to `https://<deployment>.convex.site/paystack/webhook`, and add `<SITE_URL>/api/auth/callback/google` to the Google OAuth client.
