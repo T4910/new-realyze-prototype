@@ -343,6 +343,13 @@ Delivers:
   - Never deletes pages viewed within 30 days.
   - If usage is still above 80%, it creates an admin notification.
 
+How it is built:
+
+- `convex/eviction.ts` `run` is a daily cron (02:30 UTC). It reads usage from the `rawPageBytes` counter that `replaceRawPage` keeps in step, and the budget from `RAW_PAGE_BUDGET_BYTES`.
+- It walks `rawPages` by `lastAccessedAt`, oldest first, deleting the file and the row and lowering the counter, and stops below 70%. Each run deletes at most 200 pages and schedules the next, first through the 60-day stage, then the 30-day stage.
+- `listings.queries.recordView` sets `lastAccessedAt` on the listing's raw page, so a viewed listing keeps it. Search page raw pages are never viewed, so they age from when they were saved.
+- When both stages run out above 80%, it inserts an `admin_alert` notification for admins.
+
 Acceptance:
 
 1. Tests cover:

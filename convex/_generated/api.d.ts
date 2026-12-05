@@ -16,6 +16,7 @@ import type * as crons from "../crons.js";
 import type * as dashboard from "../dashboard.js";
 import type * as duplicates from "../duplicates.js";
 import type * as emails from "../emails.js";
+import type * as eviction from "../eviction.js";
 import type * as favorites from "../favorites.js";
 import type * as http from "../http.js";
 import type * as lib_auth from "../lib/auth.js";
@@ -74,6 +75,7 @@ declare const fullApi: ApiFromModules<{
   dashboard: typeof dashboard;
   duplicates: typeof duplicates;
   emails: typeof emails;
+  eviction: typeof eviction;
   favorites: typeof favorites;
   http: typeof http;
   "lib/auth": typeof lib_auth;
