@@ -56,11 +56,19 @@ vi.mock('#/server/agent', () => {
     },
     ourKeyConfigured: () => !!process.env.ANTHROPIC_API_KEY,
     toStorable: <T>(v: T) => v,
-    runAgent: (opts: { userKey?: unknown }) => {
+    // Like the real one, hands the reply to `onFinish` when the run finishes.
+    runAgent: (opts: {
+      userKey?: unknown
+      callbacks: { onFinish: (reply: Record<string, unknown>) => Promise<void> }
+    }) => {
       agent.runs.push({ userKey: opts.userKey })
       const script = agent.scripts.shift() ?? []
       return (async function* () {
         yield* script
+        if (script.some((c) => c.type === 'RUN_FINISHED')) {
+          const text = script.flatMap((c) => (c.type === 'TEXT_MESSAGE_CONTENT' ? [c.delta] : []))
+          await opts.callbacks.onFinish({ uiMessage: {}, text: text.join(''), listingIds: [] })
+        }
       })()
     },
   }
@@ -158,6 +166,28 @@ describe('/api/chat', () => {
     expect(called('chat:beginTurn').map((c) => c.args.payWith)).toEqual(['credits'])
     expect(agent.runs).toEqual([{ userKey: undefined }])
     expect(called('chat:chargeTurn')).toEqual([])
+  })
+
+  it('sends no event ids, so a dropped stream is never re-requested (and charged) by the client', async () => {
+    agent.scripts.push([started, text, finished])
+    const body = await (await handleChat(request())).text()
+    expect(body).toContain('data: ')
+    expect(body.split('\n').filter((l) => l.startsWith('id:'))).toEqual([])
+  })
+
+  it('stores the finished reply once', async () => {
+    agent.scripts.push([started, text, finished])
+    await events(await handleChat(request()))
+    expect(called('chat:finishTurn')).toEqual([
+      {
+        name: 'chat:finishTurn',
+        args: expect.objectContaining({
+          secret: 's3cret',
+          conversationId: 'c1',
+          text: 'Here are flats',
+        }),
+      },
+    ])
   })
 
   it('a key that fails before replying, under fallback, charges once and answers on our key', async () => {

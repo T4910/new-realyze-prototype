@@ -50,7 +50,8 @@ const config = defineConfig({
     // Convex functions run in convex-test's edge-runtime environment.
     environment: 'edge-runtime',
     server: { deps: { inline: ['convex-test'] } },
-    include: ['convex/**/*.test.ts', 'src/**/*.test.ts'],
+    include: ['convex/**/*.test.ts', 'src/**/*.test.ts', 'src/**/*.test.tsx'],
+    // Rendered component tests set `// @vitest-environment happy-dom` per file.
   },
   plugins: lazyPlugins(() => [
     // Console piping echoes logs between browser and server in a loop that freezes the page.

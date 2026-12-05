@@ -36,7 +36,8 @@ export function ChatView({
     [conversationId, onCredits],
   )
   const { messages, sendMessage, isLoading, error, stop, reload } = useChat({
-    // Never re-send automatically: every request is a charged message.
+    // Never re-send automatically: every request is a charged message. (Reconnects
+    // also need event ids, which our server never sends.)
     connection: fetchServerSentEvents('/api/chat', { reconnect: { maxAttempts: 0 } }),
     threadId: conversationId,
     initialMessages,
