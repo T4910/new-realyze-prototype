@@ -15,6 +15,7 @@ import {
   last4,
 } from './shared/providers'
 import type { AiProvider } from './shared/providers'
+import type { UserAiKey } from './lib/aiAdapters'
 import { CREDENTIAL_PROVIDERS, vCredentialProvider } from './validators'
 import type { CredentialProvider, ScrapeProvider } from './validators'
 
@@ -342,6 +343,31 @@ export async function userScraperFor(
     .withIndex('by_user_provider', (q) => q.eq('userId', userId).eq('provider', provider))
     .unique()
   return row ? provider : null
+}
+
+/** The AI provider a user's own key would answer with: their chat choice. */
+export const aiProviderFor = internalQuery({
+  args: { userId: v.id('users') },
+  handler: async (ctx, { userId }): Promise<AiProvider | null> => {
+    const user = await ctx.db.get(userId)
+    return user ? chatProviderOf(user, await rowsOf(ctx, userId)) : null
+  },
+})
+
+/**
+ * A user's own AI key, decrypted, for reading pages when our AI is down.
+ * Undefined when they have none, or it can't be used.
+ */
+export async function loadAiKey(
+  ctx: ActionCtx,
+  userId: Id<'users'>,
+): Promise<UserAiKey | undefined> {
+  const provider: AiProvider | null = await ctx.runQuery(internal.credentials.aiProviderFor, {
+    userId,
+  })
+  if (!provider || !providerAvailable(provider)) return undefined
+  const secret = await loadUserKey(ctx, userId, provider)
+  return secret ? { provider, apiKey: secret.apiKey } : undefined
 }
 
 export const chatKeyContext = internalQuery({

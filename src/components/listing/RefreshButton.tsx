@@ -75,7 +75,7 @@ export function RefreshButton({
               setMessage('This listing is no longer on the site.')
             } else if (res.status === 'cooldown') {
               setMessage('Someone just refreshed this. Showing the latest data.')
-            } else if (res.addOwnKey) {
+            } else if (res.providersLink) {
               setMessage(
                 <>
                   {res.reason}{' '}
@@ -84,7 +84,7 @@ export function RefreshButton({
                     search={{ settings: 'providers' }}
                     className="font-bold underline"
                   >
-                    Add a scraper key
+                    {res.providersLink}
                   </Link>
                 </>,
               )

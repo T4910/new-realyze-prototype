@@ -4,6 +4,7 @@ import type { Id } from '../_generated/dataModel'
 import { utcDay } from '../lib/time'
 import { newTest, signedIn } from '../test.setup'
 import { listingData } from './fixtures'
+import { OurAiDown, extractListing } from './extract'
 
 vi.mock('./extract', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./extract')>()
@@ -134,7 +135,19 @@ describe('refresh', () => {
     const { as, listingId } = await setup()
     stubFirecrawl(402)
     const res = await as.action(api.listings.refresh.refresh, { listingId })
-    expect(res).toMatchObject({ status: 'failed', addOwnKey: true })
+    expect(res).toEqual({
+      status: 'failed',
+      reason: "Our scraping provider isn't working right now. Nothing was charged.",
+      providersLink: 'Add your own scraper key',
+    })
+  })
+
+  it("when our AI can't read the page and the user has no AI key, suggests adding one", async () => {
+    const { as, listingId } = await setup()
+    stubFirecrawl()
+    vi.mocked(extractListing).mockRejectedValueOnce(new OurAiDown(new Error('no credit'), false))
+    const res = await as.action(api.listings.refresh.refresh, { listingId })
+    expect(res).toMatchObject({ status: 'failed', providersLink: 'Add your own AI key' })
   })
 
   it('needs a signed-in user', async () => {

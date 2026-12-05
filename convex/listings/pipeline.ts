@@ -9,12 +9,16 @@ import { hostOf } from '../shared/url'
 import { ScrapeError, fetchPage } from '../scraping/fetchPage'
 import { vScrapeProvider, vSearchParams } from '../validators'
 import type { ScrapeProvider } from '../validators'
+import { PROVIDER_INFO } from '../shared/providers'
 import {
   ExtractionNotConfigured,
+  OurAiDown,
+  OwnAiKeyFailed,
   assertExtractionConfigured,
   extractListing,
   extractSearchPage,
 } from './extract'
+import type { AiKeyLoader } from './extract'
 
 const vUserKey = v.optional(
   v.object({ provider: vScrapeProvider, apiKey: v.string(), zone: v.optional(v.string()) }),
@@ -22,14 +26,54 @@ const vUserKey = v.optional(
 
 export type PipelineError = { kind: string; message: string; configuration: boolean }
 
+/** A failure in words the user can act on, with a link to Providers when a key would help. */
+export type FailureForUser = { reason: string; providersLink?: string }
+
+const SCRAPER_KINDS = ['provider_error', 'rate_limited', 'timeout']
+
 /**
- * Whether a failure was our scraping provider's (missing, rejected or out of
- * credit key, its own errors, rate limit or timeout), which the user's own
- * scraper key would get around. Extraction always runs on our AI, so its
- * failures don't count.
+ * Explains a failed scrape when one of the user's keys, or a key they could
+ * add, is involved; null for other failures (the site itself), which callers
+ * word themselves. `ownScraper` is the provider of the user's scraper key, when
+ * it was used.
  */
-export function scraperDown(error: PipelineError): boolean {
-  return ['provider_error', 'rate_limited', 'timeout'].includes(error.kind)
+export function failureForUser(
+  error: PipelineError,
+  ownScraper: ScrapeProvider | null,
+): FailureForUser | null {
+  if (error.kind === 'our_ai_down' || error.kind === 'extraction_not_configured') {
+    return {
+      reason: "Our AI provider isn't working right now, so the page couldn't be read.",
+      providersLink: 'Add your own AI key',
+    }
+  }
+  if (error.kind === 'own_ai_key_failed') {
+    return {
+      reason: `${error.message} The page couldn't be read.`,
+      providersLink: 'Check your AI key',
+    }
+  }
+  if (!SCRAPER_KINDS.includes(error.kind)) return null
+  if (!ownScraper) {
+    return {
+      reason: "Our scraping provider isn't working right now.",
+      providersLink: 'Add your own scraper key',
+    }
+  }
+  // The provider's own errors name it; the scraped site's errors don't.
+  if (!error.message.startsWith(ownScraper)) return null
+  const label = PROVIDER_INFO[ownScraper].label
+  const reason = error.configuration
+    ? `${label} rejected your key, or your ${label} account is out of credit.`
+    : error.kind === 'rate_limited'
+      ? `Your ${label} key hit its rate limit. Try again in a few minutes.`
+      : error.kind === 'timeout'
+        ? `${label} took too long to respond. Try again later.`
+        : `${label} failed: ${error.message
+            .slice(ownScraper.length)
+            .replace(/^[:\s]+/, '')
+            .slice(0, 200)}`
+  return { reason, providersLink: 'Check your scraper key' }
 }
 
 export type ScrapeListingResult =
@@ -46,6 +90,12 @@ function asPipelineError(error: unknown): PipelineError {
   }
   if (error instanceof ExtractionNotConfigured) {
     return { kind: 'extraction_not_configured', message: error.message, configuration: true }
+  }
+  if (error instanceof OurAiDown) {
+    return { kind: 'our_ai_down', message: error.message, configuration: !error.transient }
+  }
+  if (error instanceof OwnAiKeyFailed) {
+    return { kind: 'own_ai_key_failed', message: error.message, configuration: true }
   }
   if (error instanceof StoreFailed) {
     return { kind: 'store_failed', message: error.message, configuration: false }
@@ -100,10 +150,11 @@ export async function runScrapeListing(
   ctx: ActionCtx,
   url: string,
   userKey?: UserKey,
+  aiKey?: AiKeyLoader,
 ): Promise<ScrapeListingResult> {
   try {
     // Before scraping, so a missing key doesn't spend a provider call.
-    assertExtractionConfigured()
+    await assertExtractionConfigured(aiKey)
   } catch (error) {
     return { ok: false, error: asPipelineError(error) }
   }
@@ -117,7 +168,7 @@ export async function runScrapeListing(
     return { ok: false, error: asPipelineError(error) }
   }
   try {
-    const data = await extractListing(page.finalUrl, page.markdown)
+    const data = await extractListing(page.finalUrl, page.markdown, aiKey)
     const saved: { listingId: Id<'listings'>; created: boolean; changed: boolean } =
       await saveWithRaw(ctx, page.markdown, (raw) =>
         ctx.runMutation(internal.listings.store.saveDetail, { url, data, raw }),
@@ -134,11 +185,12 @@ export async function runScrapeSearchPage(
   url: string,
   params: SearchParams,
   userKey?: UserKey,
+  aiKey?: AiKeyLoader,
 ): Promise<ScrapeSearchPageResult> {
   try {
-    assertExtractionConfigured()
+    await assertExtractionConfigured(aiKey)
     const page = await fetchPage(ctx, url, { userKey })
-    const { listings } = await extractSearchPage(page.finalUrl, page.markdown)
+    const { listings } = await extractSearchPage(page.finalUrl, page.markdown, aiKey)
     const saved: { searchPageId: Id<'searchPages'>; listingIds: Id<'listings'>[] } =
       await saveWithRaw(ctx, page.markdown, (raw) =>
         ctx.runMutation(internal.listings.store.saveSearchPage, {

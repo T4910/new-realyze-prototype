@@ -123,7 +123,7 @@ function FavoriteRow({ f, now }: { f: Favorite; now: number }) {
   const remove = useConvexMutation(api.favorites.remove)
   const refresh = useAction(api.listings.refresh.refresh)
   const [note, setNote] = useState<string | null>(null)
-  const [addOwnKey, setAddOwnKey] = useState(false)
+  const [providersLink, setProvidersLink] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const before = f.firstPrice?.amount
   const current = f.price.amount
@@ -136,7 +136,7 @@ function FavoriteRow({ f, now }: { f: Favorite; now: number }) {
   async function run(fn: () => Promise<unknown>) {
     setBusy(true)
     setNote(null)
-    setAddOwnKey(false)
+    setProvidersLink(null)
     try {
       await fn()
     } catch (e) {
@@ -165,11 +165,11 @@ function FavoriteRow({ f, now }: { f: Favorite; now: number }) {
         {note && (
           <p className="m-0 text-xs" role="status">
             {note}
-            {addOwnKey && (
+            {providersLink && (
               <>
                 {' '}
                 <Link to="." search={{ settings: 'providers' }} className="font-bold underline">
-                  Add a scraper key
+                  {providersLink}
                 </Link>
               </>
             )}
@@ -232,7 +232,7 @@ function FavoriteRow({ f, now }: { f: Favorite; now: number }) {
             onClick={() =>
               run(async () => {
                 const res = await refresh({ listingId: f.listingId })
-                setAddOwnKey(res.status === 'failed' && !!res.addOwnKey)
+                setProvidersLink(res.status === 'failed' ? (res.providersLink ?? null) : null)
                 setNote(
                   res.status === 'refreshed'
                     ? res.changed

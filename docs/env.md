@@ -30,7 +30,7 @@ Nothing fails at import time when a key is missing. The feature that needs it th
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | 1     | Google sign-in | Google Cloud console → OAuth client. Redirect URI: `<SITE_URL>/api/auth/callback/google`.            |
 | `ADMIN_EMAILS`                             | 1     | admin role     | Comma-separated, case-insensitive. Applied when a user first signs in.                               |
 | `DEV_PASSWORD_LOGIN`                       | 1     | testing        | `true` enables email + password sign-in. Never on production.                                        |
-| `ANTHROPIC_API_KEY`                        | 3     | extraction     | Our key. Extraction never uses a user's key.                                                         |
+| `ANTHROPIC_API_KEY`                        | 3     | extraction     | Our key. If it fails or is unset, extraction uses the requesting user's AI key, if they saved one.   |
 | `CHAT_SERVER_SECRET`                       | 4     | chat           | Same value as in `.env.local`. Only the chat server can charge, refund and run live searches.        |
 | `EXTRACTION_MODEL`                         | 3     | extraction     | Optional. Model id for extraction; defaults to `claude-haiku-5-5`.                                   |
 | `FIRECRAWL_API_KEY`                        | 2     | scraping       | Primary provider.                                                                                    |

@@ -4,6 +4,8 @@ import type { Doc, Id } from '../_generated/dataModel'
 import { internalAction, internalMutation, internalQuery } from '../_generated/server'
 import type { ActionCtx } from '../_generated/server'
 import { runScrapeListing, runScrapeSearchPage } from '../listings/pipeline'
+import { onceKey } from '../listings/extract'
+import { loadAiKey } from '../credentials'
 import type {
   PipelineError,
   ScrapeListingResult,
@@ -241,8 +243,14 @@ export const retry = internalAction({
     if (!job) return
     const result =
       job.kind === 'search'
-        ? await runScrapeSearchPage(ctx, job.url, job.searchParams ?? {})
-        : await runScrapeListing(ctx, job.url)
+        ? await runScrapeSearchPage(
+            ctx,
+            job.url,
+            job.searchParams ?? {},
+            undefined,
+            aiKeyOf(ctx, job.requestedBy),
+          )
+        : await runScrapeListing(ctx, job.url, undefined, aiKeyOf(ctx, job.requestedBy))
     await ctx.runMutation(internal.scraping.jobs.complete, {
       jobId: job._id,
       run: args.run,
@@ -295,6 +303,10 @@ function waitError(kind: string, message: string): Waited {
   return { ok: false, error: { kind, message, configuration: false } }
 }
 
+/** The requesting user's AI key, loaded only if our AI fails to read the page. */
+const aiKeyOf = (ctx: ActionCtx, userId: Id<'users'> | undefined) =>
+  onceKey(userId ? () => loadAiKey(ctx, userId) : undefined)
+
 const payerOf = (opts: JobOptions) => (opts.userKey ? ('user_key' as const) : ('system' as const))
 
 /** Scrapes a listing details page through its job, or waits for the job already running. */
@@ -321,7 +333,7 @@ export async function scrapeListingJob(
       changed: waited.job.changed ?? false,
     }
   }
-  const result = await runScrapeListing(ctx, url, opts.userKey)
+  const result = await runScrapeListing(ctx, url, opts.userKey, aiKeyOf(ctx, opts.requestedBy))
   await ctx.runMutation(internal.scraping.jobs.complete, {
     jobId: claimed.jobId,
     run: claimed.run,
@@ -352,7 +364,13 @@ export async function scrapeSearchPageJob(
     if (!waited.job.searchPageId) return { ok: false, error: missingResult() }
     return { ok: true, searchPageId: waited.job.searchPageId, listingIds: waited.listingIds }
   }
-  const result = await runScrapeSearchPage(ctx, url, params, opts.userKey)
+  const result = await runScrapeSearchPage(
+    ctx,
+    url,
+    params,
+    opts.userKey,
+    aiKeyOf(ctx, opts.requestedBy),
+  )
   await ctx.runMutation(internal.scraping.jobs.complete, {
     jobId: claimed.jobId,
     run: claimed.run,

@@ -6,7 +6,8 @@ import type { Doc, Id } from './_generated/dataModel'
 import { action, internalQuery, query } from './_generated/server'
 import type { QueryCtx } from './_generated/server'
 import type { ScrapeSearchPageResult } from './listings/pipeline'
-import { scraperDown } from './listings/pipeline'
+import { failureForUser } from './listings/pipeline'
+import type { PipelineError } from './listings/pipeline'
 import { getViewer, requireUser } from './lib/auth'
 import { requireServerSecret } from './lib/serverSecret'
 import { scrapeSearchPageJob } from './scraping/jobs'
@@ -235,6 +236,23 @@ export type LiveSearchResult =
   | { ok: false; site: string; reason: string }
 
 /**
+ * Why a live search failed, for the chat model to pass on. When one of the
+ * user's keys (or one they could add) is involved, it says so and where to fix it.
+ */
+function liveSearchReason(
+  siteName: string,
+  error: PipelineError,
+  ownScraper: ScrapeProvider | null,
+): string {
+  const explained = failureForUser(error, ownScraper)
+  if (!explained) return `${siteName} could not be searched (${error.kind})`
+  const fix = explained.providersLink
+    ? ` Tell the user they can fix this in Settings → Providers (${explained.providersLink.toLowerCase()}).`
+    : ''
+  return `${siteName} couldn't be searched live. ${explained.reason}${fix}`
+}
+
+/**
  * A live search on one site, for the agent's `scrapeSearchPage` tool. Returns
  * the cached page while it is fresh. Only the chat server can call it (it
  * spends our scraping quota). The scrape runs as a job, so concurrent chats
@@ -289,10 +307,7 @@ export const liveSearch = action({
       return {
         ok: false,
         site: config.host,
-        reason:
-          !userKey && scraperDown(result.error)
-            ? `Our scraping provider isn't working right now, so ${config.name} couldn't be searched live. The user can add their own scraper key in Settings → Providers to search live.`
-            : `${config.name} could not be searched (${result.error.kind})`,
+        reason: liveSearchReason(config.name, result.error, userKey ? keyProvider : null),
       }
     }
     const listings = await ctx.runQuery(internal.search.summaries, { ids: result.listingIds })

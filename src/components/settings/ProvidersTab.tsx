@@ -39,7 +39,8 @@ export function ProvidersTab() {
       <section className="space-y-2">
         <h4 className="m-0 text-sm font-semibold">AI for chat</h4>
         <p className="muted m-0 text-xs">
-          With an AI key, your chat replies are free. Reading listings always runs on ours.
+          With an AI key, your chat replies are free. Listing pages are read with our AI, or with
+          your key whenever ours isn't working.
         </p>
         {ai.map((row) => (
           <ProviderRow key={row.provider} row={row} />

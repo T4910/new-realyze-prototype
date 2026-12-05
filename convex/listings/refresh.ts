@@ -11,7 +11,7 @@ import { scrapeListingJob } from '../scraping/jobs'
 import { loadScraperKey, userScraperFor } from '../credentials'
 import type { ScrapeProvider } from '../validators'
 import type { ScrapeListingResult } from './pipeline'
-import { scraperDown } from './pipeline'
+import { failureForUser } from './pipeline'
 
 /**
  * Manual refresh of one listing:
@@ -156,7 +156,7 @@ export type RefreshResult =
   | { status: 'cooldown'; cooldownEndsAt: number }
   | { status: 'refreshed'; changed: boolean; charged: boolean; ownKey: boolean }
   | { status: 'removed'; charged: boolean }
-  | { status: 'failed'; reason: string; addOwnKey?: true }
+  | { status: 'failed'; reason: string; providersLink?: string }
 
 export const refresh = action({
   args: { listingId: v.id('listings') },
@@ -193,12 +193,13 @@ export const refresh = action({
     // A page that is gone is a real answer: the listing is now marked removed.
     if (result.error.kind === 'not_found') return { status: 'removed', charged }
     await release()
-    if (!ownKey && scraperDown(result.error)) {
+    const explained = failureForUser(result.error, ownKey ? claimed.keyProvider : null)
+    if (explained) {
       return {
         status: 'failed',
-        reason:
-          "Our scraping provider isn't working right now. Nothing was charged. You can refresh with your own scraper key instead.",
-        addOwnKey: true,
+        // Credits are given back by `release`; a user's own key is their provider's to bill.
+        reason: ownKey ? explained.reason : `${explained.reason} Nothing was charged.`,
+        providersLink: explained.providersLink,
       }
     }
     return {
