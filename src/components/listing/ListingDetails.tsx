@@ -9,6 +9,7 @@ import { useNow } from '#/components/chat/useListingCards'
 import { money } from '#/lib/format'
 import { FavoriteButton } from './FavoriteButton'
 import { Gallery } from './Gallery'
+import { PossibleDuplicates } from './PossibleDuplicates'
 import { PriceHistory } from './PriceHistory'
 import { RefreshButton } from './RefreshButton'
 
@@ -204,6 +205,8 @@ export function ListingDetails({
           ))}
         </ul>
       </Section>
+
+      <PossibleDuplicates listingId={l._id} signedIn={signedIn} returnTo={returnTo} />
 
       <Section title="Price history">
         <PriceHistory points={history} />

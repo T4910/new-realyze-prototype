@@ -14,6 +14,7 @@ import type * as conversations from "../conversations.js";
 import type * as credits from "../credits.js";
 import type * as crons from "../crons.js";
 import type * as dashboard from "../dashboard.js";
+import type * as duplicates from "../duplicates.js";
 import type * as emails from "../emails.js";
 import type * as favorites from "../favorites.js";
 import type * as http from "../http.js";
@@ -71,6 +72,7 @@ declare const fullApi: ApiFromModules<{
   credits: typeof credits;
   crons: typeof crons;
   dashboard: typeof dashboard;
+  duplicates: typeof duplicates;
   emails: typeof emails;
   favorites: typeof favorites;
   http: typeof http;

@@ -1,0 +1,230 @@
+import { describe, expect, it } from 'vite-plus/test'
+import { api, internal } from './_generated/api'
+import type { Id } from './_generated/dataModel'
+import { statusFromVotes } from './duplicates'
+import { listingData } from './listings/fixtures'
+import type { ExtractedListing } from './shared/listing'
+import { newTest, signedIn } from './test.setup'
+
+type T = ReturnType<typeof newTest>
+const DAY = 24 * 60 * 60 * 1000
+
+async function listing(t: T, url: string, data: Partial<ExtractedListing> = {}) {
+  const { listingId } = await t.mutation(internal.listings.store.saveDetail, {
+    url,
+    data: listingData(data),
+  })
+  return listingId
+}
+
+/** `n` signed-in users; eligible ones are over a day old and have chatted. */
+async function voters(t: T, n: number, eligible = true, prefix = 'v') {
+  const out = []
+  for (let i = 0; i < n; i++) {
+    const { userId, as } = await signedIn(t, `${prefix}-${i}`)
+    if (eligible) {
+      await t.run((ctx) =>
+        ctx.db.patch(userId, { createdAt: Date.now() - 2 * DAY, conversationCount: 1 }),
+      )
+    }
+    out.push(as)
+  }
+  return out
+}
+
+async function pairBetween(t: T, a: Id<'listings'>, b: Id<'listings'>) {
+  return await t.run(async (ctx) => {
+    const [x, y] = a < b ? [a, b] : [b, a]
+    const p = await ctx.db
+      .query('listingDuplicates')
+      .withIndex('by_pair', (q) => q.eq('listingA', x).eq('listingB', y))
+      .unique()
+    return p!
+  })
+}
+
+/** Two listings for the same flat on two portals, scored into a suggested pair. */
+async function suggestedPair(t: T) {
+  const a = await listing(t, 'https://propertypro.ng/property/1')
+  const b = await listing(t, 'https://nigeriapropertycentre.com/for-sale/flat-1')
+  await t.mutation(internal.duplicates.scoreListing, { listingId: b })
+  return { a, b, pair: await pairBetween(t, a, b) }
+}
+
+async function castVotes(
+  t: T,
+  pairId: Id<'listingDuplicates'>,
+  yes: number,
+  no: number,
+  prefix = 'v',
+) {
+  const users = await voters(t, yes + no, true, prefix)
+  for (let i = 0; i < users.length; i++) {
+    await users[i].mutation(api.duplicates.vote, { pairId, same: i < yes })
+  }
+  return users
+}
+
+const status = (t: T, pairId: Id<'listingDuplicates'>) =>
+  t.run(async (ctx) => (await ctx.db.get(pairId))!.status)
+
+describe('duplicate suggestions', () => {
+  it('scoring a new listing suggests a pair with a near-identical one', async () => {
+    const t = newTest()
+    const { pair } = await suggestedPair(t)
+    expect(pair).toMatchObject({ status: 'suggested', yes: 0, no: 0 })
+    expect(pair.score).toBeGreaterThanOrEqual(0.6)
+  })
+
+  it('saving a new listing schedules scoring', async () => {
+    const t = newTest()
+    await listing(t, 'https://propertypro.ng/property/1')
+    const names = await t.run(async (ctx) =>
+      (await ctx.db.system.query('_scheduled_functions').collect()).map((f) => f.name),
+    )
+    expect(names).toContain('duplicates:scoreListing')
+  })
+})
+
+describe('duplicate voting', () => {
+  it('ignores votes from ineligible accounts', async () => {
+    const t = newTest()
+    const { pair } = await suggestedPair(t)
+    const fresh = await voters(t, 25, false, 'new')
+    for (const as of fresh) await as.mutation(api.duplicates.vote, { pairId: pair._id, same: true })
+    const after = await t.run((ctx) => ctx.db.get(pair._id))
+    expect(after).toMatchObject({ status: 'suggested', yes: 0, no: 0 })
+  })
+
+  it('20 votes at 75% or more confirm the pair and group the listings', async () => {
+    const t = newTest()
+    const { a, b, pair } = await suggestedPair(t)
+    await castVotes(t, pair._id, 15, 5)
+    expect(await status(t, pair._id)).toBe('confirmed')
+    const [la, lb] = await t.run((ctx) => Promise.all([ctx.db.get(a), ctx.db.get(b)]))
+    expect(la!.groupId).toBeDefined()
+    expect(la!.groupId).toBe(lb!.groupId)
+  })
+
+  it('20 votes at 70% leave it open', async () => {
+    const t = newTest()
+    const { pair } = await suggestedPair(t)
+    await castVotes(t, pair._id, 14, 6)
+    expect(await status(t, pair._id)).toBe('suggested')
+  })
+
+  it('changing votes so agreement drops below 60% reopens a confirmed pair', async () => {
+    const t = newTest()
+    const { a, pair } = await suggestedPair(t)
+    const users = await castVotes(t, pair._id, 16, 4)
+    expect(await status(t, pair._id)).toBe('confirmed')
+
+    // 16–4 → 13–7 (65%): still confirmed. → 11–9 (55%): reopened.
+    for (const as of users.slice(0, 3))
+      await as.mutation(api.duplicates.vote, { pairId: pair._id, same: false })
+    expect(await status(t, pair._id)).toBe('confirmed')
+    for (const as of users.slice(3, 5))
+      await as.mutation(api.duplicates.vote, { pairId: pair._id, same: false })
+    expect(await status(t, pair._id)).toBe('suggested')
+    expect((await t.run((ctx) => ctx.db.get(a)))!.groupId).toBeUndefined()
+  })
+
+  it('one vote per user: voting again changes it', async () => {
+    const t = newTest()
+    const { pair } = await suggestedPair(t)
+    const [as] = await voters(t, 1)
+    await as.mutation(api.duplicates.vote, { pairId: pair._id, same: true })
+    await as.mutation(api.duplicates.vote, { pairId: pair._id, same: false })
+    expect(await t.run((ctx) => ctx.db.get(pair._id))).toMatchObject({ yes: 0, no: 1 })
+  })
+
+  it('an admin decision overrides the votes until cleared', async () => {
+    const t = newTest()
+    const { pair } = await suggestedPair(t)
+    const { userId, as: admin } = await signedIn(t, 'admin')
+    await t.run((ctx) => ctx.db.patch(userId, { role: 'admin' }))
+    await admin.mutation(api.duplicates.adminDecide, { pairId: pair._id, status: 'rejected' })
+    await castVotes(t, pair._id, 20, 0)
+    expect(await status(t, pair._id)).toBe('rejected')
+    await admin.mutation(api.duplicates.adminDecide, { pairId: pair._id, status: 'suggested' })
+    expect(await status(t, pair._id)).toBe('confirmed')
+
+    const [user] = await voters(t, 1, true, 'plain')
+    await expect(
+      user.mutation(api.duplicates.adminDecide, { pairId: pair._id, status: 'rejected' }),
+    ).rejects.toThrow()
+  })
+
+  it('statusFromVotes covers the thresholds', () => {
+    expect(statusFromVotes('suggested', 19, 0)).toBe('suggested')
+    expect(statusFromVotes('suggested', 15, 5)).toBe('confirmed')
+    expect(statusFromVotes('suggested', 5, 15)).toBe('rejected')
+    expect(statusFromVotes('confirmed', 12, 8)).toBe('confirmed')
+    expect(statusFromVotes('confirmed', 11, 9)).toBe('suggested')
+    // Reopened and then decided the other way in one step.
+    expect(statusFromVotes('confirmed', 5, 15)).toBe('rejected')
+  })
+})
+
+describe('listing groups', () => {
+  async function confirm(t: T, x: Id<'listings'>, y: Id<'listings'>) {
+    const [a, b] = x < y ? [x, y] : [y, x]
+    const pairId = await t.run((ctx) =>
+      ctx.db.insert('listingDuplicates', {
+        listingA: a,
+        listingB: b,
+        score: 0.9,
+        reasons: [],
+        status: 'suggested',
+        yes: 0,
+        no: 0,
+      }),
+    )
+    const { userId, as } = await signedIn(t, `admin-${pairId}`)
+    await t.run((ctx) => ctx.db.patch(userId, { role: 'admin' }))
+    await as.mutation(api.duplicates.adminDecide, { pairId, status: 'confirmed' })
+    return { pairId, admin: as }
+  }
+
+  const groups = (t: T, ids: Id<'listings'>[]) =>
+    t.run(async (ctx) =>
+      Promise.all(ids.map(async (id) => (await ctx.db.get(id))!.groupId ?? null)),
+    )
+
+  it('A–B plus B–C is one group of three; rejecting B–C splits C out', async () => {
+    const t = newTest()
+    const a = await listing(t, 'https://propertypro.ng/property/a')
+    const b = await listing(t, 'https://nigeriapropertycentre.com/b')
+    const c = await listing(t, 'https://naijahouses.com/c')
+    await confirm(t, a, b)
+    const bc = await confirm(t, b, c)
+
+    const [ga, gb, gc] = await groups(t, [a, b, c])
+    expect(ga).not.toBeNull()
+    expect(new Set([ga, gb, gc]).size).toBe(1)
+    expect((await t.run((ctx) => ctx.db.get(ga!)))!.size).toBe(3)
+
+    await bc.admin.mutation(api.duplicates.adminDecide, { pairId: bc.pairId, status: 'rejected' })
+    const [ga2, gb2, gc2] = await groups(t, [a, b, c])
+    expect(ga2).toBe(gb2)
+    expect(ga2).not.toBeNull()
+    expect(gc2).toBeNull()
+    expect((await t.run((ctx) => ctx.db.get(ga2!)))!.size).toBe(2)
+  })
+
+  it('search collapses a group into one result', async () => {
+    const t = newTest()
+    await t.mutation(internal.siteConfigs.seedSites, {})
+    const a = await listing(t, 'https://propertypro.ng/property/a')
+    const b = await listing(t, 'https://nigeriapropertycentre.com/b')
+    const { as } = await signedIn(t, 'searcher')
+    const search = () => as.query(api.search.searchListings, { params: { city: 'Lagos' } })
+    expect((await search()).listingIds).toHaveLength(2)
+
+    await confirm(t, a, b)
+    const res = await search()
+    expect(res.listingIds).toHaveLength(1)
+    const [card] = await t.query(api.listings.queries.cards, { ids: res.listingIds })
+    expect(card.sources).toBe(2)
+  })
+})

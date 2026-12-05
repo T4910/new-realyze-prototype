@@ -311,6 +311,14 @@ Delivers:
   - A confirmed pair joins or merges groups transitively. A reopened or rejected pair rebuilds the groups it touched.
   - Search returns one card per group, with its sources.
 
+How it is built:
+
+- `scoreDuplicatePair` lives in `convex/shared/duplicates.ts`; the threshold is 0.6.
+- `convex/listings/store.ts` calls `duplicates.scheduleScoring` when a listing is created or a scoring field changes. `duplicates.scoreListing` compares it with up to 200 listings of the same city and property type and inserts `suggested` pairs.
+- `duplicates.vote` stores one vote per user per pair, then re-tallies eligible votes (`isEligibleVoter`) through `statusFromVotes`. An admin override (`adminDecide`) holds the status until an admin sets it back to `suggested`.
+- `rebuildGroups` walks confirmed pairs from the listings a change touched, keeps the most common existing `groupId`, and deletes groups left with one member.
+- The listing page shows a "Possible duplicates" section (`PossibleDuplicates.tsx`) with Same / Different votes, the tally, and a note when the viewer's vote doesn't count yet.
+
 Acceptance:
 
 1. Unit tests for `scoreDuplicatePair` with near-identical, different and borderline pairs.

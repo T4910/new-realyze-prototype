@@ -2,6 +2,7 @@ import { v } from 'convex/values'
 import type { Doc, Id } from '../_generated/dataModel'
 import { internalMutation } from '../_generated/server'
 import type { MutationCtx } from '../_generated/server'
+import { scheduleScoring, scoringFieldsChanged } from '../duplicates'
 import { notifyWatchers } from '../lib/notify'
 import { keyOf, listingSearchText, volatileChanged } from '../shared/listing'
 import type { ExtractedCard, ExtractedListing } from '../shared/listing'
@@ -77,12 +78,15 @@ export async function upsertListingFromDetail(
       ...fields,
     })
     await snapshot(ctx, (await ctx.db.get(listingId))!, now)
+    await scheduleScoring(ctx, listingId)
     return { listingId, created: true, changed: true }
   }
 
   const changed = volatileChanged(existing, data)
   await ctx.db.patch(existing._id, fields)
-  if (changed) await snapshot(ctx, (await ctx.db.get(existing._id))!, now, existing)
+  const updated = (await ctx.db.get(existing._id))!
+  if (changed) await snapshot(ctx, updated, now, existing)
+  if (scoringFieldsChanged(existing, updated)) await scheduleScoring(ctx, existing._id)
   return { listingId: existing._id, created: false, changed }
 }
 
@@ -129,6 +133,7 @@ export async function upsertListingFromCard(
       lastScrapedAt: now,
     })
     await snapshot(ctx, (await ctx.db.get(listingId))!, now)
+    await scheduleScoring(ctx, listingId)
     return { listingId, created: true, changed: true }
   }
 
@@ -143,7 +148,9 @@ export async function upsertListingFromCard(
     bathrooms: existing.bathrooms ?? card.bathrooms,
     images: existing.images.length ? existing.images : card.imageUrl ? [card.imageUrl] : [],
   })
-  if (changed) await snapshot(ctx, (await ctx.db.get(existing._id))!, now, existing)
+  const updated = (await ctx.db.get(existing._id))!
+  if (changed) await snapshot(ctx, updated, now, existing)
+  if (scoringFieldsChanged(existing, updated)) await scheduleScoring(ctx, existing._id)
   return { listingId: existing._id, created: false, changed }
 }
 
