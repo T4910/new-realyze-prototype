@@ -322,11 +322,11 @@ How it is built:
 
 - `scoreDuplicatePair` lives in `convex/shared/duplicates.ts`; the threshold is 0.6.
 - `convex/listings/store.ts` calls `duplicates.scheduleScoring` when a listing is created or a scoring field changes. `duplicates.scoreListing` compares it with up to 200 listings of the same city and property type and inserts `suggested` pairs.
-- `duplicates.vote` stores one vote per user per pair, then re-tallies eligible votes (`isEligibleVoter`) through `statusFromVotes`. An admin override (`adminDecide`) holds the status until an admin sets it back to `suggested`.
+- `duplicates.vote` stores one vote per user per pair, updates the eligible counts (`isEligibleVoter`) and sets the status through `statusFromVotes`. An admin override (`adminDecide`) holds the status until an admin sets it back to `suggested`.
 - `rebuildGroups` walks confirmed pairs (through the `by_listingA_status` and `by_listingB_status` indexes, so suggestions never crowd them out) from the listings a change touched. Each component keeps the most common existing `groupId` that no other component of the same rebuild kept, so a split really separates. Groups left with one member are deleted. A group can't pass `MAX_GROUP_SIZE` (100) listings: an admin confirmation that would pass it is refused (`GROUP_TOO_LARGE`), votes leave the pair open (an old rejection handed back to such votes becomes `suggested`), and the groups are not changed.
 - Any change to a listing's image list (not just the first image) schedules rescoring. A card's source count comes from the group row's `size`, and the listing page lists up to `MAX_GROUP_SIZE` sources, so every member of the largest group shows.
 - The listing page reads confirmed and suggested pairs separately, so rejected pairs never use up its limit.
-- A vote saved while its account wasn't eligible is checked again at each tally, so it counts once the account qualifies.
+- `yes` and `no` are running counts, adjusted by each vote (a changed vote takes its old one off), so they stay exact however many votes a pair gets. A vote saved while its account wasn't eligible waits; each later vote on the pair re-checks the 100 least recently checked waiting votes and counts those whose account now qualifies.
 - The listing page shows a "Possible duplicates" section (`PossibleDuplicates.tsx`) with Same / Different votes, the tally, and a note when the viewer's vote doesn't count yet.
 
 Acceptance:

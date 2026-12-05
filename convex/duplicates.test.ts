@@ -184,6 +184,28 @@ describe('duplicate voting', () => {
     expect((await t.run((ctx) => ctx.db.get(a)))!.groupId).toBeUndefined()
   })
 
+  it('counts stay exact past thousands of votes, so a big confirmed pair can still reopen', async () => {
+    const t = newTest()
+    const { pair } = await suggestedPair(t)
+    // As if 9,999 eligible votes were already counted: 60.006% agreement.
+    await t.run((ctx) => ctx.db.patch(pair._id, { status: 'confirmed', yes: 6000, no: 3999 }))
+    const [first, second] = await voters(t, 2, true, 'late')
+    await first.mutation(api.duplicates.vote, { pairId: pair._id, same: false })
+    expect(await t.run((ctx) => ctx.db.get(pair._id))).toMatchObject({
+      status: 'confirmed', // 6000 / 10000 is not below 60%
+      yes: 6000,
+      no: 4000,
+    })
+    await second.mutation(api.duplicates.vote, { pairId: pair._id, same: false })
+    expect(await t.run((ctx) => ctx.db.get(pair._id))).toMatchObject({
+      status: 'suggested',
+      no: 4001,
+    })
+    // Changing a vote moves it between the counts rather than adding one.
+    await second.mutation(api.duplicates.vote, { pairId: pair._id, same: true })
+    expect(await t.run((ctx) => ctx.db.get(pair._id))).toMatchObject({ yes: 6001, no: 4000 })
+  })
+
   it('one vote per user: voting again changes it', async () => {
     const t = newTest()
     const { pair } = await suggestedPair(t)

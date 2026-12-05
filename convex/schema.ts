@@ -287,8 +287,11 @@ export default defineSchema({
     userId: v.id('users'),
     same: v.boolean(),
     eligible: v.boolean(),
+    /** When an ineligible vote's account was last checked; least recent is checked first. */
+    checkedAt: v.optional(v.number()),
   })
     .index('by_pair_user', ['pairId', 'userId'])
+    .index('by_pair_waiting', ['pairId', 'eligible', 'checkedAt'])
     .index('by_pair', ['pairId'])
     .index('by_user', ['userId']),
 

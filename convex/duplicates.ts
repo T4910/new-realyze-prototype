@@ -141,26 +141,60 @@ export function statusFromVotes(current: PairStatus, yes: number, no: number): P
   return status
 }
 
+/** Waiting (ineligible) votes re-checked per vote on a pair. */
+const RECHECK_BATCH = 100
+
 /**
- * Counts a pair's eligible votes. A vote saved while its account was too new
- * is checked again here, so it counts once the account qualifies.
+ * Applies one user's vote to a pair's running counts, which are kept exact
+ * however many votes there are. Votes saved while their account was too new
+ * wait; each vote re-checks the `RECHECK_BATCH` least recently checked of
+ * them, and counts any whose account now qualifies.
  */
-async function tally(ctx: MutationCtx, pairId: Id<'listingDuplicates'>) {
-  const votes = await ctx.db
-    .query('duplicateVotes')
-    .withIndex('by_pair', (q) => q.eq('pairId', pairId))
-    .take(5000)
+async function countVote(
+  ctx: MutationCtx,
+  pair: Doc<'listingDuplicates'>,
+  userId: Id<'users'>,
+  same: boolean,
+  eligible: boolean,
+) {
   const now = Date.now()
-  let yes = 0
-  let no = 0
-  for (const vote of votes) {
-    if (!vote.eligible) {
-      const voter = await ctx.db.get(vote.userId)
-      if (!voter || !isEligibleVoter(voter, now)) continue
-      await ctx.db.patch(vote._id, { eligible: true })
-    }
-    if (vote.same) yes++
+  let { yes, no } = pair
+  const existing = await ctx.db
+    .query('duplicateVotes')
+    .withIndex('by_pair_user', (q) => q.eq('pairId', pair._id).eq('userId', userId))
+    .unique()
+  if (existing?.eligible) {
+    if (existing.same) yes--
+    else no--
+  }
+  if (eligible) {
+    if (same) yes++
     else no++
+  }
+  if (existing) await ctx.db.patch(existing._id, { same, eligible, checkedAt: now })
+  else
+    await ctx.db.insert('duplicateVotes', {
+      pairId: pair._id,
+      userId,
+      same,
+      eligible,
+      checkedAt: now,
+    })
+
+  const waiting = await ctx.db
+    .query('duplicateVotes')
+    .withIndex('by_pair_waiting', (q) => q.eq('pairId', pair._id).eq('eligible', false))
+    .take(RECHECK_BATCH)
+  for (const vote of waiting) {
+    if (vote.userId === userId) continue // just counted above
+    const voter = await ctx.db.get(vote.userId)
+    if (voter && isEligibleVoter(voter, now)) {
+      await ctx.db.patch(vote._id, { eligible: true, checkedAt: now })
+      if (vote.same) yes++
+      else no++
+    } else {
+      await ctx.db.patch(vote._id, { checkedAt: now })
+    }
   }
   return { yes, no }
 }
@@ -212,14 +246,7 @@ export const vote = mutation({
     const pair = await ctx.db.get(pairId)
     if (!pair) throw new ConvexError({ code: 'NOT_FOUND', message: 'Pair not found' })
     const eligible = isEligibleVoter(user, Date.now())
-    const existing = await ctx.db
-      .query('duplicateVotes')
-      .withIndex('by_pair_user', (q) => q.eq('pairId', pairId).eq('userId', user._id))
-      .unique()
-    if (existing) await ctx.db.patch(existing._id, { same, eligible })
-    else await ctx.db.insert('duplicateVotes', { pairId, userId: user._id, same, eligible })
-
-    const { yes, no } = await tally(ctx, pairId)
+    const { yes, no } = await countVote(ctx, pair, user._id, same, eligible)
     await ctx.db.patch(pairId, { yes, no })
     // An admin's decision stands until an admin clears it.
     if (!pair.overriddenBy) await setStatus(ctx, pair, statusFromVotes(pair.status, yes, no))
