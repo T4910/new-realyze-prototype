@@ -287,6 +287,8 @@ export default defineSchema({
      * these, not `yes`/`no`, and the status waits for the result.
      */
     recount: v.optional(v.object({ after: v.number(), yes: v.number(), no: v.number() })),
+    /** A vote was removed and the status not yet decided from the new totals (`redecide` will). */
+    needsDecision: v.optional(v.boolean()),
   })
     .index('by_pair', ['listingA', 'listingB'])
     .index('by_listingA_status', ['listingA', 'status'])

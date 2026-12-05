@@ -408,6 +408,38 @@ describe('duplicate voting', () => {
     for (const id of pairIds) expect(await status(t, id)).toBe('suggested') // 11 of 19 is under 60%
   })
 
+  it('a vote before the scheduled re-decision still gets the reopening it owed', async () => {
+    const t = newTest()
+    const { pair } = await suggestedPair(t)
+    const leaver = await t.mutation(internal.users.ensureUser, {
+      authId: 'leaver',
+      email: 'l@x.com',
+    })
+    await t.run(async (ctx) => {
+      await ctx.db.patch(pair._id, { status: 'confirmed', yes: 12, no: 8, countsVersion: 2 })
+      await ctx.db.insert('duplicateVotes', {
+        pairId: pair._id,
+        userId: leaver,
+        same: true,
+        eligible: true,
+      })
+      await ctx.db.patch(leaver, { deletedAt: Date.now() })
+    })
+    vi.useFakeTimers()
+    await t.mutation(internal.users.purgeUserData, { userId: leaver }) // 11 to 8: must reopen
+    // A Same vote lands before `redecide` runs: 12 to 8 does not decide a reopened pair.
+    const [late] = await voters(t, 1, true, 'late')
+    await late.mutation(api.duplicates.vote, { pairId: pair._id, same: true })
+    expect(await status(t, pair._id)).toBe('suggested')
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
+    vi.useRealTimers()
+    expect(await t.run((ctx) => ctx.db.get(pair._id))).toMatchObject({
+      status: 'suggested',
+      yes: 12,
+      no: 8,
+    })
+  })
+
   it('the one-off recount fixes older totals and the decisions made on them', async () => {
     vi.useFakeTimers()
     const t = newTest()

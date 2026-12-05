@@ -248,12 +248,11 @@ export async function removeVote(ctx: MutationCtx, vote: Doc<'duplicateVotes'>) 
     await ctx.db.patch(pair._id, { recount: { ...pair.recount!, ...tally.totals } })
     return
   }
-  await ctx.db.patch(pair._id, tally.totals)
   // Deciding can rebuild a whole group: in its own transaction, so a batch of
-  // deleted votes never adds up several rebuilds.
-  if (!pair.overriddenBy) {
-    await ctx.scheduler.runAfter(0, internal.duplicates.redecide, { pairId: pair._id })
-  }
+  // deleted votes never adds up several rebuilds. Until then `needsDecision`
+  // tells a vote to apply this decision before its own.
+  await ctx.db.patch(pair._id, { ...tally.totals, needsDecision: true })
+  await ctx.scheduler.runAfter(0, internal.duplicates.redecide, { pairId: pair._id })
 }
 
 /** Decides a pair's status again from its current exact totals (after a vote was removed). */
@@ -261,7 +260,9 @@ export const redecide = internalMutation({
   args: { pairId: v.id('listingDuplicates') },
   handler: async (ctx, { pairId }) => {
     const pair = await ctx.db.get(pairId)
-    if (!pair || pair.overriddenBy || pair.countsVersion !== COUNTS_VERSION) return
+    if (!pair?.needsDecision) return // a vote or an admin decided it since
+    await ctx.db.patch(pairId, { needsDecision: undefined })
+    if (pair.overriddenBy || pair.countsVersion !== COUNTS_VERSION) return
     await setStatus(ctx, pair, statusFromVotes(pair.status, pair.yes, pair.no))
   },
 })
@@ -381,7 +382,12 @@ export const vote = mutation({
     const totals = await countVote(ctx, pair, user._id, same, eligible)
     // An admin's decision stands until an admin clears it; a recount decides when it ends.
     if (totals && !pair.overriddenBy) {
-      await setStatus(ctx, pair, statusFromVotes(pair.status, totals.yes, totals.no))
+      // A decision still owed for a removed vote comes first, from the totals before this one.
+      const before = pair.needsDecision
+        ? statusFromVotes(pair.status, pair.yes, pair.no)
+        : pair.status
+      if (pair.needsDecision) await ctx.db.patch(pairId, { needsDecision: undefined })
+      await setStatus(ctx, pair, statusFromVotes(before, totals.yes, totals.no))
     }
     return { eligible }
   },
@@ -398,7 +404,8 @@ export const adminDecide = mutation({
     const pair = await ctx.db.get(pairId)
     if (!pair) throw new ConvexError({ code: 'NOT_FOUND', message: 'Pair not found' })
     if (status === 'suggested') {
-      await ctx.db.patch(pairId, { overriddenBy: undefined })
+      // Handed back, the votes decide afresh, so no decision is owed.
+      await ctx.db.patch(pairId, { overriddenBy: undefined, needsDecision: undefined })
       if (pair.countsVersion !== COUNTS_VERSION) {
         // Older totals may be short: reopen it and let the recount decide.
         await setStatus(ctx, pair, 'suggested')
@@ -414,7 +421,7 @@ export const adminDecide = mutation({
         message: `Confirming this pair would make a group of more than ${MAX_GROUP_SIZE} listings`,
       })
     }
-    await ctx.db.patch(pairId, { overriddenBy: admin._id })
+    await ctx.db.patch(pairId, { overriddenBy: admin._id, needsDecision: undefined })
     await setStatus(ctx, pair, status)
   },
 })
