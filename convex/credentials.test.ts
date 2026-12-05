@@ -164,6 +164,7 @@ describe('OpenRouter connect (PKCE)', () => {
     const { auth, state } = await start(as)
     expect(auth.origin + auth.pathname).toBe('https://openrouter.ai/auth')
     expect(auth.searchParams.get('code_challenge_method')).toBe('S256')
+    expect(auth.searchParams.get('key_label')).toBe('Realyze')
 
     const fetchMock = stubOpenRouter()
     expect(

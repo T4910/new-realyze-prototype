@@ -15,6 +15,7 @@ import {
   last4,
 } from './shared/providers'
 import type { AiProvider } from './shared/providers'
+import { openRouterAttribution } from './lib/aiAdapters'
 import type { UserAiKey } from './lib/aiAdapters'
 import { CREDENTIAL_PROVIDERS, vCredentialProvider } from './validators'
 import type { CredentialProvider, ScrapeProvider } from './validators'
@@ -251,6 +252,8 @@ export const startOpenRouterConnect = action({
     url.searchParams.set('callback_url', callback.toString())
     url.searchParams.set('code_challenge', challenge)
     url.searchParams.set('code_challenge_method', 'S256')
+    // Names the key in the user's OpenRouter account.
+    url.searchParams.set('key_label', 'Realyze')
     return { url: url.toString() }
   },
 })
@@ -266,7 +269,7 @@ export const finishOpenRouterConnect = action({
     }
     const res = await fetch('https://openrouter.ai/api/v1/auth/keys', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...openRouterAttribution() },
       body: JSON.stringify({
         code,
         code_verifier: pending.codeVerifier,

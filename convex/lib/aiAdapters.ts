@@ -14,6 +14,15 @@ const USER_KEY_MODELS = {
   openrouter: 'openrouter/auto',
 } as const
 
+/**
+ * Who is calling, for OpenRouter: it names the app on the user's keys and
+ * activity ("Realyze" rather than "An app"). The referer is our site's URL.
+ */
+export function openRouterAttribution(): Record<string, string> {
+  const site = process.env.SITE_URL || process.env.VITE_SITE_URL
+  return { ...(site ? { 'HTTP-Referer': site } : {}), 'X-OpenRouter-Title': 'Realyze' }
+}
+
 /** A TanStack AI adapter for a user's own key. */
 export function userKeyAdapter(
   key: UserAiKey,
@@ -32,6 +41,7 @@ export function userKeyAdapter(
         baseURL: 'https://openrouter.ai/api/v1',
         apiKey: key.apiKey,
         api: 'chat-completions',
+        defaultHeaders: openRouterAttribution(),
       })
     case 'chatgpt':
       // Sign in with ChatGPT is not available yet, so no key is ever saved for it.
