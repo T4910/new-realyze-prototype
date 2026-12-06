@@ -35,7 +35,6 @@
   --stale: #f3817a;
   --drop: #5fd08f;
   --rise: #f3817a;
-  --glow: rgba(109, 40, 217, 0.22);
   --grid: rgba(196, 181, 253, 0.055);
   --glass: rgba(26, 20, 40, 0.62);
   --glass-line: rgba(196, 181, 253, 0.15);
@@ -76,7 +75,6 @@
   --stale: #b23a33;
   --drop: #15703c;
   --rise: #b23a33;
-  --glow: rgba(124, 58, 237, 0.1);
   --grid: rgba(46, 16, 101, 0.06);
   --glass: rgba(255, 255, 255, 0.7);
   --glass-line: rgba(46, 16, 101, 0.12);
@@ -129,23 +127,17 @@
     letter-spacing: -0.035em;
   }
 
-  /* A faint grid that fades in toward the bottom, under a violet glow at the top. */
+  /* A faint grid that fades in toward the bottom. */
   .backdrop {
     position: relative;
     isolation: isolate;
   }
-  .backdrop::before,
   .backdrop::after {
     content: '';
     position: absolute;
     inset: 0;
     z-index: -1;
     pointer-events: none;
-  }
-  .backdrop::before {
-    background: radial-gradient(70% 45% at 50% 0%, var(--glow), transparent 70%);
-  }
-  .backdrop::after {
     background-image:
       linear-gradient(var(--grid) 1px, transparent 1px),
       linear-gradient(90deg, var(--grid) 1px, transparent 1px);
