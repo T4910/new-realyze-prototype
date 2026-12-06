@@ -250,12 +250,14 @@ function InlineCards({
   const now = useNow()
   return (
     <div className="flex flex-col gap-2">
-      <div className="grid gap-3 sm:grid-cols-3">
-        {cards
-          ? cards.map((c) => (
-              <ListingCard key={c._id} card={c} now={now} onOpen={() => onOpen(c._id)} />
-            ))
-          : first.map((id) => <ListingCardSkeleton key={id} />)}
+      <div className="@container">
+        <div className="grid gap-3 @sm:grid-cols-2 @xl:grid-cols-3">
+          {cards
+            ? cards.map((c) => (
+                <ListingCard key={c._id} card={c} now={now} onOpen={() => onOpen(c._id)} />
+              ))
+            : first.map((id) => <ListingCardSkeleton key={id} />)}
+        </div>
       </div>
       <button type="button" className="btn btn-sm self-start" onClick={() => onOpen(null)}>
         View all {ids.length}
