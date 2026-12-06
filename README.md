@@ -59,7 +59,7 @@ Realyze reads Nigeria Property Centre, PropertyPro, NaijaHouses, Rightmove, Zoop
 
 ### Feedback
 
-The Feedback button at the bottom of the sidebar sends your message straight to the maintainer. You can also email ttaiwo4910@gmail.com.
+The Feedback button at the bottom of the sidebar sends your message straight to the maintainer. It takes up to 5 messages a week from each user. For anything more, email ttaiwo4910@gmail.com.
 
 ## Run it locally
 

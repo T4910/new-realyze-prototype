@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { api } from './_generated/api'
-import { FEEDBACK_EMAIL, FEEDBACK_PER_HOUR } from './shared/feedback'
+import { FEEDBACK_EMAIL, FEEDBACK_PER_WEEK, FEEDBACK_WINDOW_MS } from './shared/feedback'
 import { newTest, signedIn } from './test.setup'
 
 type Email = { to: string; subject: string; html: string; replyTo?: string[] }
@@ -40,15 +40,28 @@ describe('feedback', () => {
     expect(sent).toHaveLength(0)
   })
 
-  it(`allows ${FEEDBACK_PER_HOUR} messages an hour per user`, async () => {
+  it(`allows ${FEEDBACK_PER_WEEK} messages in any 7 days, then points to email`, async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const start = Date.now()
     const { as } = await signedIn(newTest())
-    for (let i = 0; i < FEEDBACK_PER_HOUR; i++) {
+    for (let i = 0; i < FEEDBACK_PER_WEEK; i++) {
       await as.mutation(api.feedback.send, { message: `note ${i}` })
+      vi.setSystemTime(Date.now() + 1000)
     }
+    expect(await as.query(api.feedback.allowance, {})).toEqual({
+      remaining: 0,
+      nextAt: start + FEEDBACK_WINDOW_MS,
+    })
     await expect(as.mutation(api.feedback.send, { message: 'one more' })).rejects.toThrow(
-      'Try again later',
+      `Email ${FEEDBACK_EMAIL} directly instead.`,
     )
-    expect(sent).toHaveLength(FEEDBACK_PER_HOUR)
+    expect(sent).toHaveLength(FEEDBACK_PER_WEEK)
+
+    // A week after the first message, one slot frees up.
+    vi.setSystemTime(start + FEEDBACK_WINDOW_MS + 1)
+    expect(await as.query(api.feedback.allowance, {})).toMatchObject({ remaining: 1 })
+    await as.mutation(api.feedback.send, { message: 'next week' })
+    vi.useRealTimers()
   })
 
   it('needs a signed-in user', async () => {

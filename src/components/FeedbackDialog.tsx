@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { useLocation } from '@tanstack/react-router'
-import { useMutation } from 'convex/react'
+import { useMutation, useQuery } from 'convex/react'
 import { ConvexError } from 'convex/values'
 import { api } from '../../convex/_generated/api'
-import { FEEDBACK_EMAIL, MAX_FEEDBACK_CHARS } from '../../convex/shared/feedback'
+import { FEEDBACK_EMAIL, FEEDBACK_PER_WEEK, MAX_FEEDBACK_CHARS } from '../../convex/shared/feedback'
+import { dateTime } from '#/lib/format'
 import { Dialog } from './ui/Dialog'
 
 type Sent = { emailed: boolean }
@@ -11,6 +12,7 @@ type Sent = { emailed: boolean }
 /** A form for complaints, bugs and ideas, emailed to the maintainer. */
 export function FeedbackDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const send = useMutation(api.feedback.send)
+  const allowance = useQuery(api.feedback.allowance, open ? {} : 'skip')
   const { pathname } = useLocation()
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
@@ -45,6 +47,21 @@ export function FeedbackDialog({ open, onClose }: { open: boolean; onClose: () =
             <button type="button" className="btn" onClick={close}>
               Close
             </button>
+          </>
+        ) : allowance?.remaining === 0 ? (
+          <>
+            <p className="m-0">
+              You've sent {FEEDBACK_PER_WEEK} messages this week, the most the form takes. Email{' '}
+              <a href={`mailto:${FEEDBACK_EMAIL}`} className="font-bold underline">
+                {FEEDBACK_EMAIL}
+              </a>{' '}
+              directly instead.
+            </p>
+            {allowance.nextAt && (
+              <p className="muted m-0 text-xs">
+                You can use the form again after {dateTime(allowance.nextAt)}.
+              </p>
+            )}
           </>
         ) : (
           <form
@@ -86,6 +103,8 @@ export function FeedbackDialog({ open, onClose }: { open: boolean; onClose: () =
             )}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="muted m-0 text-xs">
+                {allowance &&
+                  `${allowance.remaining} of ${FEEDBACK_PER_WEEK} messages left this week. `}
                 Prefer email? Write to{' '}
                 <a href={`mailto:${FEEDBACK_EMAIL}`} className="underline">
                   {FEEDBACK_EMAIL}

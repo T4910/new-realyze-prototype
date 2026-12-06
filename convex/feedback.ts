@@ -1,10 +1,38 @@
 import { ConvexError, v } from 'convex/values'
-import { mutation } from './_generated/server'
-import { requireUser } from './lib/auth'
+import { mutation, query } from './_generated/server'
+import type { QueryCtx } from './_generated/server'
+import type { Id } from './_generated/dataModel'
+import { getViewer, requireUser } from './lib/auth'
 import { appUrl, deliverEmail, escapeHtml } from './lib/email'
-import { FEEDBACK_EMAIL, FEEDBACK_PER_HOUR, MAX_FEEDBACK_CHARS } from './shared/feedback'
+import {
+  FEEDBACK_EMAIL,
+  FEEDBACK_PER_WEEK,
+  FEEDBACK_WINDOW_MS,
+  MAX_FEEDBACK_CHARS,
+} from './shared/feedback'
 
-const HOUR = 60 * 60 * 1000
+/**
+ * How many more messages the user can send in the rolling 7-day window, and
+ * when the next one frees up once they have used them all.
+ */
+async function allowanceOf(ctx: QueryCtx, userId: Id<'users'>, now: number) {
+  const recent = await ctx.db
+    .query('feedback')
+    .withIndex('by_user', (q) => q.eq('userId', userId).gt('createdAt', now - FEEDBACK_WINDOW_MS))
+    .take(FEEDBACK_PER_WEEK)
+  const remaining = FEEDBACK_PER_WEEK - recent.length
+  // Oldest first: the oldest message in the window is the next to drop out of it.
+  return { remaining, nextAt: remaining > 0 ? null : recent[0].createdAt + FEEDBACK_WINDOW_MS }
+}
+
+/** The signed-in user's feedback allowance, for the dialog. */
+export const allowance = query({
+  args: {},
+  handler: async (ctx) => {
+    const user = await getViewer(ctx)
+    return user ? await allowanceOf(ctx, user._id, Date.now()) : null
+  },
+})
 
 /**
  * Stores a user's feedback and emails it to the maintainer, with the user's
@@ -23,14 +51,11 @@ export const send = mutation({
       })
     }
     const now = Date.now()
-    const recent = await ctx.db
-      .query('feedback')
-      .withIndex('by_user', (q) => q.eq('userId', user._id).gt('createdAt', now - HOUR))
-      .take(FEEDBACK_PER_HOUR)
-    if (recent.length >= FEEDBACK_PER_HOUR) {
+    const { remaining } = await allowanceOf(ctx, user._id, now)
+    if (remaining <= 0) {
       throw new ConvexError({
         code: 'RATE_LIMITED',
-        message: `You've sent ${FEEDBACK_PER_HOUR} messages in the last hour. Try again later, or email ${FEEDBACK_EMAIL}.`,
+        message: `You've sent ${FEEDBACK_PER_WEEK} messages this week. Email ${FEEDBACK_EMAIL} directly instead.`,
       })
     }
     const where = page?.slice(0, 300)
