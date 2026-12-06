@@ -2,11 +2,21 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { convexQuery } from '@convex-dev/react-query'
-import { LayoutDashboard, LogOut, Menu, MessageSquarePlus, Settings, Shield, X } from 'lucide-react'
+import {
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  MessageCircle,
+  MessageSquarePlus,
+  Settings,
+  Shield,
+  X,
+} from 'lucide-react'
 import { api } from '../../convex/_generated/api'
 import { authClient } from '#/lib/auth-client'
 import { credits } from '#/lib/format'
 import ThemeToggle from './ThemeToggle'
+import { FeedbackDialog } from './FeedbackDialog'
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const [menuOpen, setMenuOpen] = useState(false)
@@ -88,6 +98,7 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
   const navigate = useNavigate()
   const { data: viewer } = useQuery(convexQuery(api.users.viewer, {}))
   const { data: conversations } = useQuery(convexQuery(api.conversations.list, {}))
+  const [feedbackOpen, setFeedbackOpen] = useState(false)
 
   return (
     <>
@@ -174,6 +185,14 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
         >
           <LogOut size={16} /> Sign out
         </button>
+        <button
+          type="button"
+          className="nav-item w-full cursor-pointer border-0 bg-transparent text-left"
+          onClick={() => setFeedbackOpen(true)}
+        >
+          <MessageCircle size={16} /> Feedback
+        </button>
+        <FeedbackDialog open={feedbackOpen} onClose={() => setFeedbackOpen(false)} />
         <div className="flex items-center justify-between px-2 pt-1">
           {viewer && <p className="muted m-0 truncate text-xs">{viewer.email}</p>}
           {onNavigate && <ThemeToggle />}

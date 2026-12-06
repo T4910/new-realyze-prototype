@@ -353,4 +353,14 @@ export default defineSchema({
   })
     .index('by_state', ['state'])
     .index('by_user', ['userId']),
+
+  /** Messages sent with the sidebar's Feedback button; each is also emailed to the maintainer. */
+  feedback: defineTable({
+    userId: v.id('users'),
+    message: v.string(),
+    /** The page the user was on, for context. */
+    page: v.optional(v.string()),
+    emailed: v.boolean(),
+    createdAt: v.number(),
+  }).index('by_user', ['userId', 'createdAt']),
 })

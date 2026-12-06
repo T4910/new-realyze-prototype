@@ -14,7 +14,7 @@ export const emailConfigured = () => !!process.env.RESEND_API_KEY && !!process.e
  */
 export async function deliverEmail(
   ctx: MutationCtx,
-  msg: { to: string; subject: string; html: string },
+  msg: { to: string; subject: string; html: string; replyTo?: string[] },
 ) {
   if (!emailConfigured()) return false
   resend ??= new Resend(components.resend, {

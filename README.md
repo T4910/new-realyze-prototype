@@ -1,230 +1,97 @@
-Welcome to your new TanStack Start app!
+# Realyze
 
-# Getting Started
+Realyze finds property to rent or buy by chatting with an AI. You describe the place you want in plain words, for example "a 3 bedroom flat in Lekki under ₦5m a year". Realyze searches the listings it already holds and the property sites it reads live. It answers with a short summary and cards you can open, watch and compare.
 
-To run this application:
+Try it at **[new-realyze-prototype.vercel.app](https://new-realyze-prototype.vercel.app)**. Sign in with Google and you get 2 free credits, enough for 4 chat messages.
+
+This is a rebuild of Realyze, a hackathon project. The original is at [realyze.floo.com.ng](https://realyze.floo.com.ng), and its code is at [github.com/T4910/realyze](https://github.com/T4910/realyze). The first version used React with a Django backend. This one uses TanStack Start and Convex. It adds live scraping of property sites, price tracking, credits, and the option to use your own AI and scraper keys.
+
+## What you can do
+
+### Search by chatting
+
+- Ask in your own words. The AI turns the request into a search by city, area, property type, rent or sale, bedrooms and budget.
+- It searches the Realyze index first. When the index has fewer than 5 good matches, it reads up to 2 property sites live.
+- Each reply ends with a "Searched" line that lists where the results came from.
+- Up to 3 listing cards show under each reply. "View all" opens the rest in a side panel.
+
+### Check a listing
+
+- Each listing has its own page with photos, price, rooms, location, amenities and the agent's contact details.
+- A coloured dot shows how fresh the data is: green under a day old, amber up to a week, red after that.
+- Refresh reads the listing page again. You get 20 free refreshes a day, then each one costs 0.1 credits. Each listing can be refreshed once an hour.
+- The price history shows every change Realyze has recorded.
+- When the same property is listed on more than one site, Realyze groups the copies. Signed-in users can vote on whether two listings are the same property.
+
+### Watch listings
+
+- Tap ♡ on a listing to watch it. Realyze checks it again every 6 hours, 12 hours, day, 3 days or week, as you choose.
+- A check costs 0.05 to 0.10 credits. It is free when the listing was read recently.
+- You get a notice when the price drops or rises, when the property is sold or let, when it is taken down, and when it comes back.
+- Notices show on the dashboard and can be emailed to you instantly or in a daily, weekly or monthly digest.
+
+### Credits
+
+| Action                                    | Cost                 |
+| ----------------------------------------- | -------------------- |
+| A chat message                            | 0.5 credits          |
+| A refresh after the 20 free ones each day | 0.1 credits          |
+| A scheduled check of a watched listing    | 0.05 to 0.10 credits |
+
+- New accounts start with 2 credits.
+- You can buy packs of 10, 50 or 120 credits in naira through Paystack. Larger packs cost less per credit.
+- Auto top-up buys a pack for you when your balance runs low.
+- When a reply or a scrape fails, Realyze gives the credits back.
+- The Credits tab in Settings lists every charge and refund. You can export the list as a CSV file.
+
+### Use your own keys
+
+The Providers tab in Settings takes your own API keys. Keys are encrypted, and the app only shows their last 4 characters.
+
+- **AI keys.** Anthropic, OpenAI, Google Gemini, or OpenRouter through a sign-in. With your own AI key, chat messages are free. If Realyze's AI is unavailable, it reads listing pages with your key instead.
+- **Scraper keys.** Firecrawl, Bright Data or ScrapingBee. Your key pays for your own live searches, refreshes and checks on sites that use that provider, so they cost no credits.
+
+If Realyze's AI or scraping provider stops working, the app tells you and links to the Providers tab, where you can add your own key.
+
+### Sites
+
+Realyze reads Nigeria Property Centre, PropertyPro, NaijaHouses, Rightmove, Zoopla, leboncoin and SeLoger. Live search from chat works on Nigeria Property Centre and PropertyPro today. Admins can turn sites on and off and add live search for more of them.
+
+### Feedback
+
+The Feedback button at the bottom of the sidebar sends your message straight to the maintainer. You can also email ttaiwo4910@gmail.com.
+
+## Run it locally
+
+You need a current Node.js LTS release and pnpm.
 
 ```bash
 pnpm install
-pnpm dev
+cp .env.example .env.local   # then fill in the values
+pnpm start:convex            # pushes your env to Convex and runs it
+pnpm dev                     # in a second terminal, on http://localhost:3000
 ```
 
-# Building For Production
+`docs/env.md` lists every environment variable, where it goes and where to get it. Without Google keys, set `DEV_PASSWORD_LOGIN=true` to sign in with an email and password on localhost.
 
-To build this application for production:
+Run the checks before you push:
 
 ```bash
-pnpm build
+pnpm exec tsc --noEmit
+vp lint
+vp fmt --check
+vp test
 ```
 
-## Styling
+## How it is built
 
-This project uses [Tailwind CSS](https://tailwindcss.com/) for styling.
+- **App.** TanStack Start with file routes, TanStack Query and Tailwind CSS.
+- **Backend.** Convex holds the database, the scrape jobs, the crons and the credit ledger.
+- **AI.** TanStack AI runs the chat agent and the structured extraction of listing pages. Chat uses Claude Sonnet and extraction uses Claude Haiku, unless the user brings their own key.
+- **Scraping.** Firecrawl, Bright Data and ScrapingBee sit behind one interface. A site falls back to its second provider after it blocks the first, and it backs off after repeated failures.
+- **Auth.** Better Auth through `@convex-dev/better-auth`, with Google sign-in.
+- **Payments and email.** Paystack for credits, and Resend for notification and feedback emails.
 
-### Removing Tailwind CSS
+Production runs on Vercel. Every push to `main` deploys the Convex functions first, then the app.
 
-If you prefer not to use Tailwind CSS:
-
-1. Remove the demo pages in `src/routes/demo/`
-2. Replace the Tailwind import in `src/styles.css` with your own styles
-3. Remove `tailwindcss()` from the plugins array in `vite.config.ts`
-4. Remove `@tailwindcss/vite` and `tailwindcss` from `package.json`
-
-# TanStack Chat Application
-
-Am example chat application built with TanStack Start, TanStack Store, and Claude AI.
-
-## .env Updates
-
-```env
-ANTHROPIC_API_KEY=your_anthropic_api_key
-```
-
-## ✨ Features
-
-### AI Capabilities
-
-- 🤖 Powered by Claude 3.5 Sonnet
-- 📝 Rich markdown formatting with syntax highlighting
-- 🎯 Customizable system prompts for tailored AI behavior
-- 🔄 Real-time message updates and streaming responses (coming soon)
-
-### User Experience
-
-- 🎨 Modern UI with Tailwind CSS and Lucide icons
-- 🔍 Conversation management and history
-- 🔐 Secure API key management
-- 📋 Markdown rendering with code highlighting
-
-### Technical Features
-
-- 📦 Centralized state management with TanStack Store
-- 🔌 Extensible architecture for multiple AI providers
-- 🛠️ TypeScript for type safety
-
-## Architecture
-
-### Tech Stack
-
-- **Frontend Framework**: TanStack Start
-- **Routing**: TanStack Router
-- **State Management**: TanStack Store
-- **Styling**: Tailwind CSS
-- **AI Integration**: Anthropic's Claude API
-
-## Setting up Convex
-
-- Set the `VITE_CONVEX_URL` and `CONVEX_DEPLOYMENT` environment variables in your `.env.local`. (Or run `pnpm dlx convex init` to set them automatically.)
-- Run `pnpm dlx convex dev` to start the Convex server.
-
-## Routing
-
-This project uses [TanStack Router](https://tanstack.com/router) with file-based routing. Routes are managed as files in `src/routes`.
-
-### Adding A Route
-
-To add a new route to your application just add a new file in the `./src/routes` directory.
-
-TanStack will automatically generate the content of the route file for you.
-
-Now that you have two routes you can use a `Link` component to navigate between them.
-
-### Adding Links
-
-To use SPA (Single Page Application) navigation you will need to import the `Link` component from `@tanstack/react-router`.
-
-```tsx
-import { Link } from '@tanstack/react-router'
-```
-
-Then anywhere in your JSX you can use it like so:
-
-```tsx
-<Link to="/about">About</Link>
-```
-
-This will create a link that will navigate to the `/about` route.
-
-More information on the `Link` component can be found in the [Link documentation](https://tanstack.com/router/v1/docs/framework/react/api/router/linkComponent).
-
-### Using A Layout
-
-In the File Based Routing setup the layout is located in `src/routes/__root.tsx`. Anything you add to the root route will appear in all the routes. The route content will appear in the JSX where you render `{children}` in the `shellComponent`.
-
-Here is an example layout that includes a header:
-
-```tsx
-import { HeadContent, Scripts, createRootRoute } from '@tanstack/react-router'
-
-export const Route = createRootRoute({
-  head: () => ({
-    meta: [
-      { charSet: 'utf-8' },
-      { name: 'viewport', content: 'width=device-width, initial-scale=1' },
-      { title: 'My App' },
-    ],
-  }),
-  shellComponent: ({ children }) => (
-    <html lang="en">
-      <head>
-        <HeadContent />
-      </head>
-      <body>
-        <header>
-          <nav>
-            <Link to="/">Home</Link>
-            <Link to="/about">About</Link>
-          </nav>
-        </header>
-        {children}
-        <Scripts />
-      </body>
-    </html>
-  ),
-})
-```
-
-More information on layouts can be found in the [Layouts documentation](https://tanstack.com/router/latest/docs/framework/react/guide/routing-concepts#layouts).
-
-## Server Functions
-
-TanStack Start provides server functions that allow you to write server-side code that seamlessly integrates with your client components.
-
-```tsx
-import { createServerFn } from '@tanstack/react-start'
-
-const getServerTime = createServerFn({
-  method: 'GET',
-}).handler(async () => {
-  return new Date().toISOString()
-})
-
-// Use in a component
-function MyComponent() {
-  const [time, setTime] = useState('')
-
-  useEffect(() => {
-    getServerTime().then(setTime)
-  }, [])
-
-  return <div>Server time: {time}</div>
-}
-```
-
-## API Routes
-
-You can create API routes by using the `server` property in your route definitions:
-
-```tsx
-import { createFileRoute } from '@tanstack/react-router'
-import { json } from '@tanstack/react-start'
-
-export const Route = createFileRoute('/api/hello')({
-  server: {
-    handlers: {
-      GET: () => json({ message: 'Hello, World!' }),
-    },
-  },
-})
-```
-
-## Data Fetching
-
-There are multiple ways to fetch data in your application. You can use TanStack Query to fetch data from a server. But you can also use the `loader` functionality built into TanStack Router to load the data for a route before it's rendered.
-
-For example:
-
-```tsx
-import { createFileRoute } from '@tanstack/react-router'
-
-export const Route = createFileRoute('/people')({
-  loader: async () => {
-    const response = await fetch('https://swapi.dev/api/people')
-    return response.json()
-  },
-  component: PeopleComponent,
-})
-
-function PeopleComponent() {
-  const data = Route.useLoaderData()
-  return (
-    <ul>
-      {data.results.map((person) => (
-        <li key={person.name}>{person.name}</li>
-      ))}
-    </ul>
-  )
-}
-```
-
-Loaders simplify your data fetching logic dramatically. Check out more information in the [Loader documentation](https://tanstack.com/router/latest/docs/framework/react/guide/data-loading#loader-parameters).
-
-# Demo files
-
-Files prefixed with `demo` can be safely deleted. They are there to provide a starting point for you to play around with the features you've installed.
-
-# Learn More
-
-You can learn more about all of the offerings from TanStack in the [TanStack documentation](https://tanstack.com).
-
-For TanStack Start specific documentation, visit [TanStack Start](https://tanstack.com/start).
+`docs/slices.md` describes each part of the build in detail, and `docs/adr/` records the main design decisions.
