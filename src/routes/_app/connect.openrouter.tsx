@@ -39,11 +39,15 @@ function ConnectOpenRouter() {
 
   return (
     <div className="mx-auto max-w-md p-8">
-      <h1 className="mt-0 text-xl font-bold">Connecting OpenRouter</h1>
+      <h1 className="mt-0 text-xl font-semibold">Connecting OpenRouter</h1>
       {error ? (
         <p role="alert" className="text-[var(--stale)]">
           {error}{' '}
-          <Link to="/dashboard" search={{ settings: 'providers' }} className="font-bold underline">
+          <Link
+            to="/dashboard"
+            search={{ settings: 'providers' }}
+            className="font-semibold underline"
+          >
             Back to providers
           </Link>
         </p>
