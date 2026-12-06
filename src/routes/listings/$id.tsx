@@ -5,7 +5,8 @@ import { useQuery } from '@tanstack/react-query'
 import { ArrowLeft } from 'lucide-react'
 import { api } from '../../../convex/_generated/api'
 import type { Id } from '../../../convex/_generated/dataModel'
-import { ListingDetails } from '#/components/listing/ListingDetails'
+import { ListingDetails, ListingDetailsSkeleton } from '#/components/listing/ListingDetails'
+import { Logo } from '#/components/ui/Logo'
 import ThemeToggle from '#/components/ThemeToggle'
 
 /** Public: anyone with the link can see a listing; refresh and watch ask for sign-in. */
@@ -38,14 +39,15 @@ function ListingPageRoute() {
   }, [page.data])
 
   return (
-    <div className="min-h-dvh">
-      <header className="mx-auto flex max-w-4xl items-center justify-between px-4 py-4">
+    <div className="backdrop min-h-dvh">
+      <header className="mx-auto flex max-w-4xl items-center justify-between px-4 py-4 sm:px-6">
         <Link
           to={isAuthenticated ? '/c/new' : '/'}
-          className="inline-flex items-center gap-2 text-sm"
+          className="inline-flex items-center gap-2 text-[var(--ink-soft)] no-underline hover:text-[var(--ink)]"
+          aria-label={isAuthenticated ? 'Back to Realyze' : 'Realyze home'}
         >
           <ArrowLeft size={16} aria-hidden />
-          <span className="font-display text-lg font-bold">Realyze</span>
+          <Logo />
         </Link>
         <div className="flex items-center gap-2">
           <ThemeToggle />
@@ -56,12 +58,12 @@ function ListingPageRoute() {
           )}
         </div>
       </header>
-      <main className="mx-auto max-w-4xl px-4 pb-16">
+      <main className="mx-auto max-w-4xl px-4 pb-16 sm:px-6">
         {page.isPending ? (
-          <p className="muted">Loading…</p>
+          <ListingDetailsSkeleton />
         ) : page.isError || !page.data ? (
           <div className="panel p-8 text-center">
-            <p className="m-0 font-bold">This listing isn't in our index.</p>
+            <p className="m-0 font-semibold">This listing isn't in our index.</p>
             <p className="muted mt-1 text-sm">
               The link may be wrong, or the listing was never collected.
             </p>

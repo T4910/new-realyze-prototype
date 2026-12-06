@@ -40,7 +40,7 @@ export function PossibleDuplicates({
 
   return (
     <section className="flex flex-col gap-2">
-      <h2 className="muted m-0 text-xs font-bold tracking-wide uppercase">Possible duplicates</h2>
+      <h2 className="m-0 text-sm font-semibold">Possible duplicates</h2>
       <ul className="m-0 flex list-none flex-col gap-2 p-0">
         {data.pairs.map((p) => (
           <li key={p.pairId} className="panel flex flex-col gap-2 p-3 text-sm">

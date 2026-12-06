@@ -6,6 +6,7 @@ import type { Id } from '../../../convex/_generated/dataModel'
 import { formatAgo } from '../../../convex/shared/freshness'
 import { FreshnessDot, TYPE_LABEL } from '#/components/chat/ListingCard'
 import { useNow } from '#/components/chat/useListingCards'
+import { Skeleton } from '#/components/ui/Skeleton'
 import { money } from '#/lib/format'
 import { FavoriteButton } from './FavoriteButton'
 import { Gallery } from './Gallery'
@@ -48,7 +49,7 @@ function WatchButton({
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="flex flex-col gap-2">
-      <h2 className="muted m-0 text-xs font-bold tracking-wide uppercase">{title}</h2>
+      <h2 className="m-0 text-sm font-semibold text-[var(--ink)]">{title}</h2>
       {children}
     </section>
   )
@@ -91,17 +92,19 @@ export function ListingDetails({
       <Gallery images={compact ? l.images.slice(0, 6) : l.images} title={l.title} />
 
       <header className="flex flex-col gap-2">
-        <h1 className={`m-0 font-bold ${compact ? 'text-lg' : 'font-display text-3xl'}`}>
+        <h1
+          className={`m-0 font-semibold ${compact ? 'text-lg' : 'font-display text-3xl sm:text-4xl'}`}
+        >
           {l.title}
         </h1>
         <p className="muted m-0 text-sm">{l.location.raw}</p>
         <div className="flex flex-wrap items-baseline gap-3">
-          <span className="text-2xl font-bold">
+          <span className="text-2xl font-semibold tabular-nums">
             {money(l.price.amount, l.price.currency, l.price.period)}
           </span>
           {priceChange !== 0 && first && (
             <span
-              className="text-sm font-bold"
+              className="text-sm font-semibold"
               style={{ color: priceChange < 0 ? 'var(--drop)' : 'var(--rise)' }}
             >
               {priceChange < 0 ? '▼' : '▲'} {money(Math.abs(priceChange), l.price.currency)} since
@@ -127,13 +130,13 @@ export function ListingDetails({
         </div>
       </header>
 
-      <dl className="m-0 grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-3">
+      <dl className="panel m-0 grid grid-cols-2 gap-x-4 gap-y-3 p-4 text-sm shadow-none sm:grid-cols-3">
         {facts
           .filter(([, v]) => v)
           .map(([k, v]) => (
             <div key={k}>
               <dt className="muted text-xs">{k}</dt>
-              <dd className="m-0 font-semibold">{v}</dd>
+              <dd className="m-0 font-medium">{v}</dd>
             </div>
           ))}
       </dl>
@@ -150,7 +153,10 @@ export function ListingDetails({
         <Section title="Amenities">
           <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
             {l.amenities.map((a) => (
-              <li key={a} className="rounded-full bg-[var(--accent-soft)] px-3 py-1 text-xs">
+              <li
+                key={a}
+                className="rounded-md border border-[var(--line)] bg-[var(--panel-muted)] px-2.5 py-1 text-xs"
+              >
                 {a}
               </li>
             ))}
@@ -211,5 +217,25 @@ export function ListingDetails({
         <PriceHistory points={history} />
       </Section>
     </article>
+  )
+}
+
+/** The details' outline at their size, while the listing loads. */
+export function ListingDetailsSkeleton({ compact = false }: { compact?: boolean }) {
+  return (
+    <div role="status" aria-label="Loading the listing" className="flex flex-col gap-5">
+      <Skeleton className="aspect-[16/9] w-full rounded-xl" />
+      <div className="flex flex-col gap-3">
+        <Skeleton className={compact ? 'h-5 w-3/4' : 'h-9 w-3/4'} />
+        <Skeleton className="h-3.5 w-1/2" />
+        <Skeleton className="h-7 w-1/3" />
+        <div className="flex gap-2 pt-1">
+          <Skeleton className="h-8 w-24" />
+          <Skeleton className="h-8 w-24" />
+          <Skeleton className="h-8 w-36" />
+        </div>
+      </div>
+      <Skeleton className="h-24 w-full rounded-[10px]" />
+    </div>
   )
 }

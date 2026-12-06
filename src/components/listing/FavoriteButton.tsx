@@ -63,7 +63,7 @@ export function FavoriteButton({
   return (
     <button
       type="button"
-      className="btn btn-ghost btn-sm"
+      className="btn btn-ghost btn-icon"
       aria-label={label}
       aria-pressed={isWatched}
       disabled={busy || watched.isPending}

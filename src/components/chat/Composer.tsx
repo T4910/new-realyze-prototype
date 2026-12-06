@@ -31,7 +31,7 @@ export function Composer({
 
   return (
     <form
-      className="panel flex items-end gap-2 p-2"
+      className="glass flex items-end gap-2 p-2 focus-within:border-[var(--line-strong)]"
       onSubmit={(e) => {
         e.preventDefault()
         void submit()
@@ -61,16 +61,21 @@ export function Composer({
             void submit()
           }
         }}
-        className="max-h-[200px] min-h-[40px] flex-1 resize-none border-0 bg-transparent px-2 py-2 text-[15px] text-[var(--ink)] outline-none placeholder:text-[var(--ink-soft)]"
+        className="max-h-[200px] min-h-[40px] flex-1 resize-none border-0 bg-transparent px-2 py-2 text-[15px] text-[var(--ink)] outline-none placeholder:text-[var(--ink-faint)]"
       />
       {busy && onStop ? (
-        <button type="button" className="btn btn-sm" onClick={onStop} aria-label="Stop the reply">
+        <button
+          type="button"
+          className="btn btn-icon size-9"
+          onClick={onStop}
+          aria-label="Stop the reply"
+        >
           <Square size={14} />
         </button>
       ) : (
         <button
           type="submit"
-          className="btn btn-primary btn-sm"
+          className="btn btn-primary btn-icon size-9"
           disabled={!canSend}
           aria-label="Send"
         >

@@ -4,6 +4,7 @@ import { formatAgo, freshnessOf } from '../../../convex/shared/freshness'
 import type { FreshnessConfig } from '../../../convex/shared/freshness'
 import type { PropertyType } from '../../../convex/shared/listing'
 import { FavoriteButton } from '#/components/listing/FavoriteButton'
+import { Skeleton } from '#/components/ui/Skeleton'
 import { money } from '#/lib/format'
 
 const FRESHNESS_LABEL = {
@@ -37,7 +38,7 @@ export function PriceChange({ card }: { card: Card }) {
   const down = now < before
   return (
     <span
-      className="text-xs font-bold"
+      className="text-xs font-semibold"
       style={{ color: down ? 'var(--drop)' : 'var(--rise)' }}
       title={`Was ${money(before, card.firstPrice!.currency, card.firstPrice!.period)}`}
     >
@@ -80,7 +81,7 @@ export function ListingCard({
 }) {
   const place = [card.area, card.city].filter(Boolean).join(', ') || card.locationRaw
   return (
-    <article className="panel relative flex min-w-0 flex-col overflow-hidden">
+    <article className="panel group relative flex min-w-0 flex-col overflow-hidden transition-colors hover:border-[var(--line-strong)]">
       <div className="relative aspect-[4/3] bg-[var(--panel-muted)]">
         {card.image ? (
           <img
@@ -94,7 +95,7 @@ export function ListingCard({
           <div className="muted grid size-full place-items-center text-xs">No photo</div>
         )}
         {card.sources > 1 && (
-          <span className="absolute top-2 left-2 rounded-full bg-black/60 px-2 py-0.5 text-[11px] font-bold text-white">
+          <span className="absolute top-2 left-2 rounded-md bg-black/60 px-2 py-0.5 text-[11px] font-medium text-white backdrop-blur-sm">
             {card.sources} sources
           </span>
         )}
@@ -106,20 +107,20 @@ export function ListingCard({
             <button
               type="button"
               onClick={onOpen}
-              className="truncate text-left text-sm font-bold hover:underline after:absolute after:inset-0"
+              className="truncate text-left text-sm font-semibold after:absolute after:inset-0 group-hover:text-[var(--accent-strong)]"
               title={card.title}
             >
               {card.title}
             </button>
           ) : (
-            <span className="truncate text-sm font-bold" title={card.title}>
+            <span className="truncate text-sm font-semibold" title={card.title}>
               {card.title}
             </span>
           )}
         </div>
         <p className="muted m-0 truncate text-xs">{place}</p>
         <div className="flex items-baseline gap-2">
-          <span className="font-bold">
+          <span className="font-semibold tabular-nums">
             {money(card.price.amount, card.price.currency, card.price.period)}
           </span>
           <PriceChange card={card} />
@@ -136,14 +137,14 @@ export function ListingCard({
             </span>
           )}
           <span>{TYPE_LABEL[card.propertyType]}</span>
-          <span>· {card.listingType === 'rent' ? 'For rent' : 'For sale'}</span>
+          <span>{card.listingType === 'rent' ? 'For rent' : 'For sale'}</span>
         </div>
         <div className="mt-auto flex items-center justify-between pt-2">
           <span className="muted truncate text-[11px]">{card.siteHost}</span>
           <div className="relative z-10 flex gap-1">
             <FavoriteButton listingId={card._id} title={card.title} />
             <a
-              className="btn btn-ghost btn-sm"
+              className="btn btn-ghost btn-icon"
               href={card.url}
               target="_blank"
               rel="noopener noreferrer"
@@ -156,5 +157,20 @@ export function ListingCard({
         </div>
       </div>
     </article>
+  )
+}
+
+/** Holds a card's place, at the card's size, while it loads. */
+export function ListingCardSkeleton() {
+  return (
+    <div className="panel flex min-w-0 flex-col overflow-hidden" aria-hidden>
+      <Skeleton className="aspect-[4/3] rounded-none" />
+      <div className="flex flex-col gap-2 p-3">
+        <Skeleton className="h-3.5 w-4/5" />
+        <Skeleton className="h-3 w-1/2" />
+        <Skeleton className="h-4 w-2/5" />
+        <Skeleton className="mt-3 h-3 w-1/3" />
+      </div>
+    </div>
   )
 }

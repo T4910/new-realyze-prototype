@@ -6,8 +6,8 @@ import { ArrowLeft, ArrowUpRight, Maximize2, X } from 'lucide-react'
 import { api } from '../../../convex/_generated/api'
 import type { Id } from '../../../convex/_generated/dataModel'
 import { FavoriteButton } from '#/components/listing/FavoriteButton'
-import { ListingDetails } from '#/components/listing/ListingDetails'
-import { ListingCard } from './ListingCard'
+import { ListingDetails, ListingDetailsSkeleton } from '#/components/listing/ListingDetails'
+import { ListingCard, ListingCardSkeleton } from './ListingCard'
 import { useListingCards, useNow } from './useListingCards'
 
 export type PanelState = { ids: Id<'listings'>[]; openId: Id<'listings'> | null }
@@ -46,7 +46,7 @@ export function PropertiesPanel({
   return (
     <aside
       aria-label="Properties found"
-      className="fixed inset-0 z-40 flex flex-col bg-[var(--bg)] lg:static lg:z-auto lg:w-[440px] lg:shrink-0 lg:border-l lg:border-[var(--line)]"
+      className="fixed inset-0 z-40 flex flex-col bg-[var(--bg-side)] lg:static lg:z-auto lg:w-[420px] lg:shrink-0 lg:border-l lg:border-[var(--line)] xl:w-[460px]"
     >
       {state.openId ? (
         <CompactListing
@@ -56,14 +56,14 @@ export function PropertiesPanel({
         />
       ) : (
         <>
-          <header className="flex items-center justify-between border-b border-[var(--line)] px-4 py-3">
-            <h2 className="m-0 text-base font-bold">
+          <header className="flex h-12 shrink-0 items-center justify-between border-b border-[var(--line)] px-4">
+            <h2 className="m-0 text-sm font-semibold">
               Properties <span className="muted font-normal">({state.ids.length})</span>
             </h2>
             <button
               ref={closeRef}
               type="button"
-              className="btn btn-ghost btn-sm"
+              className="btn btn-ghost btn-icon"
               onClick={onClose}
               aria-label="Close properties"
             >
@@ -88,15 +88,16 @@ function CardList({
   const now = useNow()
   return (
     <div className="min-h-0 flex-1 overflow-auto p-4">
-      {isPending && <p className="muted text-sm">Loading listings…</p>}
       {isError && <p className="text-sm text-[var(--stale)]">Could not load these listings.</p>}
       {cards && cards.length === 0 && (
         <p className="muted text-sm">These listings are no longer available.</p>
       )}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1">
-        {cards?.map((c) => (
-          <ListingCard key={c._id} card={c} now={now} onOpen={() => onOpen(c._id)} />
-        ))}
+        {isPending
+          ? ids.slice(0, 4).map((id) => <ListingCardSkeleton key={id} />)
+          : cards?.map((c) => (
+              <ListingCard key={c._id} card={c} now={now} onOpen={() => onOpen(c._id)} />
+            ))}
       </div>
     </div>
   )
@@ -116,7 +117,7 @@ function CompactListing({
   const url = listing?.url
   return (
     <>
-      <header className="flex items-center justify-between gap-2 border-b border-[var(--line)] px-2 py-2">
+      <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--line)] px-2">
         <button ref={closeRef} type="button" className="btn btn-ghost btn-sm" onClick={onBack}>
           <ArrowLeft size={16} aria-hidden /> Back
         </button>
@@ -124,7 +125,7 @@ function CompactListing({
           {listing && <FavoriteButton listingId={listing._id} title={listing.title} />}
           {url && (
             <a
-              className="btn btn-ghost btn-sm"
+              className="btn btn-ghost btn-icon"
               href={url}
               target="_blank"
               rel="noopener noreferrer"
@@ -137,7 +138,7 @@ function CompactListing({
           <Link
             to="/listings/$id"
             params={{ id }}
-            className="btn btn-ghost btn-sm"
+            className="btn btn-ghost btn-icon"
             aria-label="Open the full listing page"
             title="Open the full listing page"
           >
@@ -146,7 +147,7 @@ function CompactListing({
         </div>
       </header>
       <div className="min-h-0 flex-1 overflow-auto p-4">
-        {page.isPending && <p className="muted text-sm">Loading…</p>}
+        {page.isPending && <ListingDetailsSkeleton compact />}
         {(page.isError || page.data === null) && (
           <p className="muted text-sm">This listing is no longer available.</p>
         )}

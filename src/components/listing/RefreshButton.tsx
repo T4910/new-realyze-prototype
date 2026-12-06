@@ -82,7 +82,7 @@ export function RefreshButton({
                   <Link
                     to="/c/new"
                     search={{ settings: 'providers' }}
-                    className="font-bold underline"
+                    className="font-semibold underline"
                   >
                     {res.providersLink}
                   </Link>
@@ -96,7 +96,11 @@ export function RefreshButton({
               errorCode(error) === 'INSUFFICIENT_CREDITS' ? (
                 <>
                   Not enough credits.{' '}
-                  <Link to="/c/new" search={{ settings: 'buy' }} className="font-bold underline">
+                  <Link
+                    to="/c/new"
+                    search={{ settings: 'buy' }}
+                    className="font-semibold underline"
+                  >
                     Buy credits
                   </Link>
                 </>

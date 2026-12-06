@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { fetchServerSentEvents, useChat } from '@tanstack/ai-react'
 import type { UIMessage } from '@tanstack/ai-react'
@@ -7,7 +7,7 @@ import type { Id } from '../../../convex/_generated/dataModel'
 import { clearPendingMessage } from '#/lib/chat/pending'
 import { TOOL, didSearch, turnResults } from '#/lib/chat/turn-results'
 import { Composer } from './Composer'
-import { ListingCard } from './ListingCard'
+import { ListingCard, ListingCardSkeleton } from './ListingCard'
 import { PropertiesPanel } from './PropertiesPanel'
 import type { PanelState } from './PropertiesPanel'
 import { SearchedLine } from './SearchedLine'
@@ -78,18 +78,29 @@ export function ChatView({
     return () => clearTimeout(timer)
   }, [conversationId, firstMessage, sendMessage])
 
-  const bottomRef = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ block: 'end' })
-  }, [messages])
+  // Follow new messages only while the reader is at the bottom; scrolling up to
+  // read an earlier reply stops the jump until they scroll back down.
+  const scroller = useRef<HTMLDivElement>(null)
+  const pinned = useRef(true)
+  useLayoutEffect(() => {
+    const el = scroller.current
+    if (el && pinned.current) el.scrollTop = el.scrollHeight
+  }, [messages, isLoading])
 
   const closePanel = useCallback(() => setPanel(null), [])
 
   return (
     <div className="flex min-h-0 flex-1">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <div className="min-h-0 flex-1 overflow-auto">
-          <ol className="mx-auto flex max-w-3xl list-none flex-col gap-6 p-4 pb-8 md:p-8">
+        <div
+          ref={scroller}
+          className="flex min-h-0 flex-1 flex-col overflow-y-auto"
+          onScroll={(e) => {
+            const el = e.currentTarget
+            pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
+          }}
+        >
+          <ol className="mx-auto m-0 flex w-full max-w-3xl flex-1 list-none flex-col gap-7 px-4 pt-6 pb-6 md:px-8 md:pt-10">
             {messages.map((m, i) => (
               <li key={m.id}>
                 {m.role === 'user' ? (
@@ -104,53 +115,55 @@ export function ChatView({
               </li>
             ))}
             {isLoading && messages.at(-1)?.role === 'user' && (
-              <li className="muted text-sm" aria-live="polite">
+              <li className="muted flex items-center gap-2 text-sm" aria-live="polite">
+                <span className="thinking" aria-hidden />
                 Thinking…
               </li>
             )}
           </ol>
-          <div ref={bottomRef} />
-        </div>
-        <div className="mx-auto w-full max-w-3xl px-4 pb-4 md:px-8">
-          {offerResend && !error && !isLoading && messages.at(-1)?.role === 'user' && (
-            <p
-              role="status"
-              className="mb-2 rounded-lg border border-[var(--line)] bg-[var(--panel)] px-3 py-2 text-sm"
-            >
-              This message didn't get a reply. You weren't charged.{' '}
-              <button
-                type="button"
-                className="font-bold underline"
-                onClick={() => {
+          <div className="sticky bottom-0 px-3 pb-3 md:px-8 md:pb-4">
+            <div className="mx-auto w-full max-w-3xl">
+              {offerResend && !error && !isLoading && messages.at(-1)?.role === 'user' && (
+                <p role="status" className="glass mb-2 px-3 py-2 text-sm">
+                  This message didn't get a reply. You weren't charged.{' '}
+                  <button
+                    type="button"
+                    className="font-semibold text-[var(--accent-strong)] underline"
+                    onClick={() => {
+                      setOfferResend(false)
+                      void reload()
+                    }}
+                  >
+                    Send it again
+                  </button>
+                </p>
+              )}
+              {error && (
+                <ChatError
+                  failure={failure}
+                  message={error.message}
+                  onRetry={() => void reload()}
+                  onContinueOnCredits={() => {
+                    setOnCredits(true)
+                    setRetryOnCredits(true)
+                  }}
+                />
+              )}
+              <Composer
+                onSend={(t) => {
                   setOfferResend(false)
-                  void reload()
+                  pinned.current = true
+                  return sendMessage(t)
                 }}
-              >
-                Send it again
-              </button>
-            </p>
-          )}
-          {error && (
-            <ChatError
-              failure={failure}
-              message={error.message}
-              onRetry={() => void reload()}
-              onContinueOnCredits={() => {
-                setOnCredits(true)
-                setRetryOnCredits(true)
-              }}
-            />
-          )}
-          <Composer
-            onSend={(t) => {
-              setOfferResend(false)
-              return sendMessage(t)
-            }}
-            onStop={stop}
-            busy={isLoading}
-            autoFocus
-          />
-          <p className="muted mt-1 text-center text-[11px]">Each message costs 0.5 credits.</p>
+                onStop={stop}
+                busy={isLoading}
+                autoFocus
+              />
+              <p className="mt-1.5 mb-0 text-center text-[11px] text-[var(--ink-faint)]">
+                Each message costs 0.5 credits.
+              </p>
+            </div>
+          </div>
         </div>
       </div>
       {panel && <PropertiesPanel state={panel} onChange={setPanel} onClose={closePanel} />}
@@ -164,7 +177,7 @@ function textOf(parts: Part[]) {
 
 function UserMessage({ message }: { message: UIMessage }) {
   return (
-    <div className="ml-auto w-fit max-w-[85%] rounded-2xl rounded-br-sm bg-[var(--accent-soft)] px-4 py-2 whitespace-pre-wrap">
+    <div className="ml-auto w-fit max-w-[85%] rounded-lg rounded-br-sm border border-[var(--line)] bg-[var(--raised)] px-3.5 py-2 text-[15px] whitespace-pre-wrap shadow-[var(--shadow)]">
       {textOf(message.parts)}
     </div>
   )
@@ -210,7 +223,7 @@ function AssistantMessage({
         </p>
       )}
       {text && (
-        <div className="prose prose-sm max-w-none text-[var(--ink)] dark:prose-invert">
+        <div className="prose prose-sm max-w-none text-[15px] leading-relaxed text-[var(--ink)] dark:prose-invert prose-a:text-[var(--accent-strong)]">
           <Streamdown isAnimating={streaming}>{text}</Streamdown>
         </div>
       )}
@@ -242,7 +255,7 @@ function InlineCards({
           ? cards.map((c) => (
               <ListingCard key={c._id} card={c} now={now} onOpen={() => onOpen(c._id)} />
             ))
-          : first.map((id) => <div key={id} className="panel aspect-[4/5] animate-pulse" />)}
+          : first.map((id) => <ListingCardSkeleton key={id} />)}
       </div>
       <button type="button" className="btn btn-sm self-start" onClick={() => onOpen(null)}>
         View all {ids.length}
@@ -258,7 +271,7 @@ const SERVER_EXPLAINED = new Set(['REPLY_FAILED'])
 
 function TryAgain({ onRetry, lower = false }: { onRetry: () => void; lower?: boolean }) {
   return (
-    <button type="button" className="font-bold underline" onClick={onRetry}>
+    <button type="button" className="font-semibold underline" onClick={onRetry}>
       {lower ? 'try again' : 'Try again'}
     </button>
   )
@@ -270,7 +283,7 @@ function AddOwnKey({ children }: { children: React.ReactNode }) {
     <Link
       to="."
       search={(s) => ({ ...s, settings: 'providers' as const })}
-      className="font-bold underline"
+      className="font-semibold underline"
     >
       {children}
     </Link>
@@ -293,14 +306,14 @@ function ChatError({
     body = (
       <>
         {message}{' '}
-        <button type="button" className="font-bold underline" onClick={onContinueOnCredits}>
+        <button type="button" className="font-semibold underline" onClick={onContinueOnCredits}>
           Continue on credits
         </button>{' '}
         or check the key in{' '}
         <Link
           to="."
           search={(s) => ({ ...s, settings: 'providers' as const })}
-          className="font-bold underline"
+          className="font-semibold underline"
         >
           Providers
         </Link>
@@ -314,7 +327,7 @@ function ChatError({
         <Link
           to="."
           search={(s) => ({ ...s, settings: 'buy' as const })}
-          className="font-bold underline"
+          className="font-semibold underline"
         >
           Buy credits
         </Link>{' '}
@@ -325,7 +338,7 @@ function ChatError({
     body = (
       <>
         {message}{' '}
-        <Link to="/c/new" className="font-bold underline">
+        <Link to="/c/new" className="font-semibold underline">
           New chat
         </Link>
       </>
@@ -377,10 +390,7 @@ function ChatError({
     )
   }
   return (
-    <p
-      role="alert"
-      className="mb-2 rounded-lg border border-[var(--line)] bg-[var(--panel)] px-3 py-2 text-sm text-[var(--stale)]"
-    >
+    <p role="alert" className="glass mb-2 px-3 py-2 text-sm text-[var(--stale)]">
       {body}
     </p>
   )

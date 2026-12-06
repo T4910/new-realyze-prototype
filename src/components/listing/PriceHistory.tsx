@@ -30,12 +30,12 @@ export function PriceHistory({ points }: { points: Point[] }) {
             {new Date(r.at).toLocaleDateString(undefined, { dateStyle: 'medium' })}
           </span>
           <span className="flex items-baseline gap-2">
-            <span className="font-bold">
+            <span className="font-semibold">
               {money(r.price.amount, r.price.currency, r.price.period)}
             </span>
             {r.delta !== null && (
               <span
-                className="text-xs font-bold"
+                className="text-xs font-semibold"
                 style={{ color: r.delta < 0 ? 'var(--drop)' : 'var(--rise)' }}
               >
                 {r.delta < 0 ? '▼' : '▲'} {money(Math.abs(r.delta), r.price.currency)}
