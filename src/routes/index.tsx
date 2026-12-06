@@ -1,5 +1,6 @@
 import { Link, createFileRoute } from '@tanstack/react-router'
-import { Bell, Clock, Search } from 'lucide-react'
+import { FEEDBACK_EMAIL } from '../../convex/shared/feedback'
+import { Logo } from '#/components/ui/Logo'
 
 export const Route = createFileRoute('/')({ component: Landing })
 
@@ -7,50 +8,35 @@ function Landing() {
   const { isAuthenticated } = Route.useRouteContext()
   const cta = isAuthenticated ? '/c/new' : '/sign-in'
   return (
-    <main className="mx-auto max-w-5xl px-4 py-16">
-      <header className="mb-16 flex items-center justify-between">
-        <span className="font-display text-2xl font-bold">Realyze</span>
+    <div className="backdrop flex min-h-dvh flex-col">
+      <header className="mx-auto flex w-full max-w-5xl items-center justify-between px-5 py-5 sm:px-8">
+        <Logo size="lg" />
         <Link to={cta} className="btn">
           {isAuthenticated ? 'Open app' : 'Sign in'}
         </Link>
       </header>
-      <section className="max-w-3xl">
-        <h1 className="font-display mb-4 text-5xl leading-tight font-bold">
-          Ask for a home. Get listings from every portal, with how fresh they are.
+      <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col justify-center px-5 pt-10 pb-28 sm:px-8">
+        <h1 className="font-display m-0 max-w-[14ch] text-5xl leading-[1.02] font-semibold sm:text-7xl">
+          Ask for a home. Get every listing.
         </h1>
-        <p className="muted mb-8 text-lg">
-          Realyze searches property sites for you, keeps an index of everything it finds, and tells
-          you when the price or status of a home you’re watching changes.
+        <p className="muted mt-6 mb-0 max-w-[52ch] text-lg leading-relaxed">
+          Realyze searches property sites for you, shows how fresh each price is, and tells you when
+          a home you watch changes.
         </p>
-        <Link to={cta} className="btn btn-primary px-5 py-3 text-base">
-          Start searching
-        </Link>
-      </section>
-      <section className="mt-16 grid gap-4 sm:grid-cols-3">
-        {[
-          {
-            icon: <Search size={18} />,
-            title: 'One search, many sites',
-            body: 'Results from the index first, then live checks where data is stale.',
-          },
-          {
-            icon: <Clock size={18} />,
-            title: 'Always “as of”',
-            body: 'Every price shows when it was last checked, with one-click refresh.',
-          },
-          {
-            icon: <Bell size={18} />,
-            title: 'Watch homes',
-            body: 'Price drops and sold/let changes, in the app or by email.',
-          },
-        ].map((f) => (
-          <div key={f.title} className="panel p-5">
-            <div className="badge mb-3">{f.icon}</div>
-            <h2 className="mt-0 mb-1 text-base font-bold">{f.title}</h2>
-            <p className="muted m-0 text-sm">{f.body}</p>
-          </div>
-        ))}
-      </section>
-    </main>
+        <div className="mt-9 flex flex-wrap items-center gap-3">
+          <Link to={cta} className="btn btn-primary btn-lg">
+            Start searching
+          </Link>
+          <a href={`mailto:${FEEDBACK_EMAIL}`} className="btn btn-lg">
+            Email us
+          </a>
+        </div>
+        {!isAuthenticated && (
+          <p className="mt-5 mb-0 text-sm text-[var(--ink-faint)]">
+            Sign in with Google and get 2 free credits, enough for 4 messages.
+          </p>
+        )}
+      </main>
+    </div>
   )
 }

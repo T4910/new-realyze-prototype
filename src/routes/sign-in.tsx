@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import { createFileRoute, redirect } from '@tanstack/react-router'
+import { Link, createFileRoute, redirect } from '@tanstack/react-router'
 import { authClient } from '#/lib/auth-client'
 import { safeRedirectPath } from '#/lib/redirect'
+import { Logo } from '#/components/ui/Logo'
 
 export const Route = createFileRoute('/sign-in')({
   validateSearch: (s: Record<string, unknown>) => ({ redirect: safeRedirectPath(s.redirect) }),
@@ -27,13 +28,18 @@ function SignIn() {
   const [mode, setMode] = useState<'sign-in' | 'sign-up'>('sign-in')
 
   return (
-    <main className="grid min-h-dvh place-items-center px-4">
-      <div className="panel w-full max-w-sm p-8 text-center">
-        <h1 className="font-display mt-0 mb-1 text-3xl">Realyze</h1>
-        <p className="muted mb-6">Sign in to search listings, watch properties and get alerts.</p>
+    <main className="backdrop grid min-h-dvh place-items-center px-4 py-10">
+      <div className="w-full max-w-sm">
+        <Link to="/" className="mb-8 inline-flex no-underline" aria-label="Realyze home">
+          <Logo size="lg" />
+        </Link>
+        <h1 className="font-display m-0 text-3xl font-semibold">Sign in</h1>
+        <p className="muted mt-2 mb-7">
+          Search listings, watch homes and get told when they change.
+        </p>
         <button
           type="button"
-          className="btn btn-primary w-full py-2.5"
+          className="btn btn-lg w-full"
           onClick={async () => {
             setError(null)
             try {
@@ -48,7 +54,7 @@ function SignIn() {
         </button>
         {DEV_LOGIN && (
           <form
-            className="mt-6 space-y-2 border-t border-[var(--line)] pt-4 text-left"
+            className="mt-6 space-y-2 border-t border-[var(--line)] pt-5 text-left"
             onSubmit={async (e) => {
               e.preventDefault()
               setError(null)
@@ -64,7 +70,7 @@ function SignIn() {
               }
             }}
           >
-            <p className="muted m-0 text-xs font-bold uppercase">Dev sign-in (not in production)</p>
+            <p className="muted m-0 text-xs font-medium">Test sign-in, not shown in production</p>
             <input
               className="input"
               type="email"
@@ -82,7 +88,7 @@ function SignIn() {
               required
               minLength={8}
             />
-            <button type="submit" className="btn w-full">
+            <button type="submit" className="btn btn-primary w-full">
               {mode === 'sign-in' ? 'Sign in' : 'Create test account'}
             </button>
             <button
