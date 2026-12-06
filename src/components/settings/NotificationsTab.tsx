@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { convexQuery, useConvexMutation } from '@convex-dev/react-query'
+import { TabSkeleton } from '#/components/ui/Skeleton'
 import { api } from '../../../convex/_generated/api'
 import {
   EMAIL_CADENCES,
@@ -24,7 +25,7 @@ const hourLabel = (h: number) =>
 
 export function NotificationsTab() {
   const viewer = useQuery(convexQuery(api.users.viewer, {}))
-  if (viewer.isPending) return <p className="muted">Loading your settings…</p>
+  if (viewer.isPending) return <TabSkeleton label="Loading your settings" />
   if (viewer.isError || !viewer.data) {
     return (
       <p className="text-[var(--stale)]" role="alert">

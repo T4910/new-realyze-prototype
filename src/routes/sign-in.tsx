@@ -35,7 +35,8 @@ function SignIn() {
         </Link>
         <h1 className="font-display m-0 text-3xl font-semibold">Sign in</h1>
         <p className="muted mt-2 mb-7">
-          Search listings, watch homes and get told when they change.
+          Search listings, watch homes and get told when they change. New accounts get 2 free
+          credits, enough for 4 messages.
         </p>
         <button
           type="button"

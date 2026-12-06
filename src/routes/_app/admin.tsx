@@ -26,11 +26,18 @@ export const Route = createFileRoute('/_app/admin')({
 const HOUR = 60 * 60 * 1000
 
 function Admin() {
-  const { data: viewer, isPending } = useQuery(convexQuery(api.users.viewer, {}))
+  const { data: viewer, isPending, isError, refetch } = useQuery(convexQuery(api.users.viewer, {}))
   if (isPending) {
     return (
       <Page title="Admin">
         <TableSkeleton />
+      </Page>
+    )
+  }
+  if (isError) {
+    return (
+      <Page title="Admin">
+        <LoadError what="your account" onRetry={refetch} />
       </Page>
     )
   }
@@ -53,6 +60,34 @@ function Admin() {
       <Jobs />
     </Page>
   )
+}
+
+/** A query that failed, with a way to ask again. */
+function LoadError({
+  what,
+  onRetry,
+  inline = false,
+}: {
+  what: string
+  onRetry: () => unknown
+  inline?: boolean
+}) {
+  const body = (
+    <span className="inline-flex flex-wrap items-center justify-center gap-x-3 gap-y-2">
+      Could not load {what}.
+      <button type="button" className="btn btn-sm" onClick={() => void onRetry()}>
+        Try again
+      </button>
+    </span>
+  )
+  if (inline) {
+    return (
+      <p role="alert" className="m-0 text-sm text-[var(--stale)]">
+        {body}
+      </p>
+    )
+  }
+  return <Notice tone="error">{body}</Notice>
 }
 
 /** Rows of a table still loading. */
@@ -82,8 +117,9 @@ function TablePanel({ minWidth, children }: { minWidth: string; children: React.
 }
 
 function Alerts() {
-  const { data } = useQuery(convexQuery(api.admin.alerts, {}))
+  const { data, isError, refetch } = useQuery(convexQuery(api.admin.alerts, {}))
   const dismiss = useConvexMutation(api.admin.dismissAlert)
+  if (isError) return <LoadError what="alerts" onRetry={refetch} />
   if (!data?.length) return null
   return (
     <div className="flex flex-col gap-2" role="alert">
@@ -114,12 +150,14 @@ const pct = (n: number | null) => (n === null ? '–' : `${Math.round(n * 100)}%
 const gb = (bytes: number) => `${(bytes / 1024 ** 3).toFixed(2)} GB`
 
 function Storage() {
-  const { data } = useQuery(convexQuery(api.admin.storage, {}))
+  const { data, isError, refetch } = useQuery(convexQuery(api.admin.storage, {}))
   const share = data ? data.usedBytes / data.budgetBytes : 0
   return (
     <div className="panel p-5">
       <h2 className="m-0 mb-3 text-sm font-medium text-[var(--ink-soft)]">Raw page storage</h2>
-      {data ? (
+      {isError ? (
+        <LoadError what="storage use" onRetry={refetch} inline />
+      ) : data ? (
         <>
           <p className="m-0 text-2xl font-semibold tabular-nums">
             {gb(data.usedBytes)}{' '}
@@ -147,13 +185,15 @@ function Storage() {
 }
 
 function Spend() {
-  const { data } = useQuery(convexQuery(api.admin.scrapingSpend, {}))
+  const { data, isError, refetch } = useQuery(convexQuery(api.admin.scrapingSpend, {}))
   return (
     <div className="panel min-w-0 p-5">
       <h2 className="m-0 mb-2 text-sm font-medium text-[var(--ink-soft)]">
         Scraping spend, last 30 days
       </h2>
-      {data ? (
+      {isError ? (
+        <LoadError what="scraping spend" onRetry={refetch} inline />
+      ) : data ? (
         <div className="-mx-3 overflow-x-auto">
           <table className="table">
             <thead>
@@ -201,13 +241,15 @@ function Spend() {
 type Site = FunctionReturnType<typeof api.admin.sites>[number]
 
 function Sites() {
-  const { data, isPending } = useQuery(convexQuery(api.admin.sites, {}))
+  const { data, isPending, isError, refetch } = useQuery(convexQuery(api.admin.sites, {}))
   const now = useNow()
   return (
     <PageSection title="Sites">
       {isPending ? (
         <TableSkeleton />
-      ) : !data?.length ? (
+      ) : isError ? (
+        <LoadError what="sites" onRetry={refetch} />
+      ) : !data.length ? (
         <Notice>No sites configured.</Notice>
       ) : (
         <TablePanel minWidth="72rem">
@@ -409,7 +451,9 @@ const PAIR_LABEL: Record<PairStatus, string> = {
 
 function Duplicates() {
   const [status, setStatus] = useState<PairStatus>('suggested')
-  const { data, isPending } = useQuery(convexQuery(api.admin.duplicatePairs, { status }))
+  const { data, isPending, isError, refetch } = useQuery(
+    convexQuery(api.admin.duplicatePairs, { status }),
+  )
   const decide = useConvexMutation(api.duplicates.adminDecide)
   const [busy, setBusy] = useState<Id<'listingDuplicates'> | null>(null)
 
@@ -447,7 +491,9 @@ function Duplicates() {
     >
       {isPending ? (
         <TableSkeleton rows={3} />
-      ) : !data?.length ? (
+      ) : isError ? (
+        <LoadError what="duplicate pairs" onRetry={refetch} />
+      ) : !data.length ? (
         <Notice>No {PAIR_LABEL[status].toLowerCase()} pairs.</Notice>
       ) : (
         <TablePanel minWidth="52rem">
@@ -526,13 +572,15 @@ function Duplicates() {
 }
 
 function Jobs() {
-  const { data, isPending } = useQuery(convexQuery(api.admin.recentJobs, {}))
+  const { data, isPending, isError, refetch } = useQuery(convexQuery(api.admin.recentJobs, {}))
   const now = useNow()
   return (
     <PageSection title="Recent scrape jobs">
       {isPending ? (
         <TableSkeleton />
-      ) : !data?.length ? (
+      ) : isError ? (
+        <LoadError what="scrape jobs" onRetry={refetch} />
+      ) : !data.length ? (
         <Notice>No scrape jobs yet.</Notice>
       ) : (
         <TablePanel minWidth="60rem">

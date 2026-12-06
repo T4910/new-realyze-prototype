@@ -4,6 +4,7 @@ import { convexQuery, useConvexMutation } from '@convex-dev/react-query'
 import { useAction } from 'convex/react'
 import type { FunctionReturnType } from 'convex/server'
 import { ConvexError } from 'convex/values'
+import { TabSkeleton } from '#/components/ui/Skeleton'
 import { api } from '../../../convex/_generated/api'
 import { PROVIDER_INFO } from '../../../convex/shared/providers'
 import type { CredentialProvider } from '../../../convex/validators'
@@ -17,7 +18,7 @@ const errorMessage = (e: unknown, fallback: string) =>
 
 export function ProvidersTab() {
   const { data, isPending, isError } = useQuery(convexQuery(api.credentials.list, {}))
-  if (isPending) return <p className="muted">Loading your providers…</p>
+  if (isPending) return <TabSkeleton label="Loading your providers" />
   if (isError) {
     return (
       <p className="text-[var(--stale)]" role="alert">

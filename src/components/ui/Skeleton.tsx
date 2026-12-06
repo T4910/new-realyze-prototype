@@ -9,6 +9,18 @@ export function Skeleton({
   return <span aria-hidden className={`skeleton ${className}`} style={style} />
 }
 
+/** A settings tab still loading: its heading and a few rows. */
+export function TabSkeleton({ label }: { label: string }) {
+  return (
+    <div role="status" aria-label={label} className="flex flex-col gap-4">
+      <Skeleton className="h-6 w-40" />
+      <Skeleton className="h-14 w-full rounded-[10px]" />
+      <Skeleton className="h-14 w-full rounded-[10px]" />
+      <Skeleton className="h-14 w-full rounded-[10px]" />
+    </div>
+  )
+}
+
 /** Lines of text still loading, announced once to screen readers. */
 export function SkeletonText({ lines = 3, label }: { lines?: number; label: string }) {
   return (

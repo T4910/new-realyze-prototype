@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { convexQuery } from '@convex-dev/react-query'
+import { Skeleton, TabSkeleton } from '#/components/ui/Skeleton'
 import { api } from '../../../convex/_generated/api'
 import { authClient } from '#/lib/auth-client'
 import { dateTime } from '#/lib/format'
@@ -48,7 +49,7 @@ export function AccountTab() {
     await authClient.signOut().catch(() => undefined)
     await navigate({ to: '/' })
   }
-  if (viewerQuery.isPending) return <p className="muted">Loading your account…</p>
+  if (viewerQuery.isPending) return <TabSkeleton label="Loading your account" />
   if (viewerQuery.isError || !viewer) {
     return (
       <p className="text-[var(--stale)]" role="alert">
@@ -77,17 +78,21 @@ export function AccountTab() {
       </div>
       <div className="panel p-4">
         <p className="m-0 font-semibold">Sign-in method</p>
-        <p className="muted m-0 text-sm">
-          {accountsQuery.isPending
-            ? 'Loading…'
-            : accountsQuery.isError
+        {accountsQuery.isPending ? (
+          <span role="status" aria-label="Loading your sign-in method" className="block py-0.5">
+            <Skeleton className="h-4 w-3/4" />
+          </span>
+        ) : (
+          <p className="muted m-0 text-sm">
+            {accountsQuery.isError
               ? 'Could not load your sign-in method.'
               : accounts?.some((a) => a.providerId === 'google')
                 ? 'Google. Your Google account is how you sign in to Realyze.'
                 : accounts?.length
                   ? 'Email and password (development only).'
                   : 'No sign-in method found.'}
-        </p>
+          </p>
+        )}
       </div>
       <div className="panel border-[var(--stale)] p-4">
         <p className="m-0 font-semibold">Delete account</p>

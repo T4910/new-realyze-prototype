@@ -31,11 +31,6 @@ function Landing() {
             Email us
           </a>
         </div>
-        {!isAuthenticated && (
-          <p className="mt-5 mb-0 text-sm text-[var(--ink-faint)]">
-            Sign in with Google and get 2 free credits, enough for 4 messages.
-          </p>
-        )}
       </main>
     </div>
   )

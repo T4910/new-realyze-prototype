@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { convexQuery } from '@convex-dev/react-query'
 import { useConvex, usePaginatedQuery } from 'convex/react'
 import { Download } from 'lucide-react'
+import { Skeleton } from '#/components/ui/Skeleton'
 import { api } from '../../../convex/_generated/api'
 import { LEDGER_KIND_LABEL, ledgerCsv } from '../../../convex/shared/ledger'
 import { LEDGER_KINDS } from '../../../convex/validators'
@@ -25,7 +26,14 @@ export function CreditsTab() {
     <div className="space-y-6">
       <h3 className="m-0 text-lg font-semibold">Credits & usage</h3>
       {summaryQuery.isPending ? (
-        <p className="muted">Loading your credits…</p>
+        <div role="status" aria-label="Loading your credits" className="flex flex-col gap-6">
+          <div className="grid grid-cols-3 gap-3 max-sm:grid-cols-1">
+            {[0, 1, 2].map((i) => (
+              <Skeleton key={i} className="h-[66px] rounded-[10px]" />
+            ))}
+          </div>
+          <Skeleton className="h-20 w-full" />
+        </div>
       ) : summaryQuery.isError || !s ? (
         <p className="text-[var(--stale)]" role="alert">
           Could not load your credits. Close settings and try again.
@@ -148,7 +156,11 @@ function Activity() {
         </p>
       )}
       {status === 'LoadingFirstPage' ? (
-        <p className="muted text-sm">Loading activity…</p>
+        <div role="status" aria-label="Loading activity" className="flex flex-col gap-2">
+          {[0, 1, 2, 3].map((i) => (
+            <Skeleton key={i} className="h-9 w-full" />
+          ))}
+        </div>
       ) : results.length === 0 ? (
         <p className="muted text-sm">No activity{filter ? ' of this type' : ''} yet.</p>
       ) : (

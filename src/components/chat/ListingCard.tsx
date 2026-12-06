@@ -165,12 +165,26 @@ export function ListingCardSkeleton() {
   return (
     <div className="panel flex min-w-0 flex-col overflow-hidden" aria-hidden>
       <Skeleton className="aspect-[4/3] rounded-none" />
-      <div className="flex flex-col gap-2 p-3">
-        <Skeleton className="h-3.5 w-4/5" />
-        <Skeleton className="h-3 w-1/2" />
-        <Skeleton className="h-4 w-2/5" />
-        <Skeleton className="mt-3 h-3 w-1/3" />
+      <div className="flex flex-1 flex-col gap-1 p-3">
+        <Line height="h-5" bar="h-3.5 w-4/5" />
+        <Line height="h-4" bar="h-3 w-1/2" />
+        <Line height="h-6" bar="h-4 w-2/5" />
+        <Line height="h-4" bar="h-3 w-3/4" />
+        <Line height="h-4" bar="h-3 w-1/4" />
+        <div className="mt-auto flex items-center justify-between pt-2">
+          <Skeleton className="h-3 w-1/3" />
+          <Skeleton className="h-[30px] w-16" />
+        </div>
       </div>
     </div>
+  )
+}
+
+/** One line of text's height, with a shorter bar inside it. */
+function Line({ height, bar }: { height: string; bar: string }) {
+  return (
+    <span className={`flex items-center ${height}`}>
+      <Skeleton className={bar} />
+    </span>
   )
 }
