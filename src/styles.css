@@ -71,11 +71,11 @@
   --accent-strong: #6d28d9;
   --accent-soft: rgba(124, 58, 237, 0.1);
   --on-accent: #ffffff;
-  --fresh: #1f8f4e;
-  --aging: #b7740a;
-  --stale: #c2413a;
-  --drop: #1f8f4e;
-  --rise: #c2413a;
+  --fresh: #15703c;
+  --aging: #8a5606;
+  --stale: #b23a33;
+  --drop: #15703c;
+  --rise: #b23a33;
   --glow: rgba(124, 58, 237, 0.1);
   --grid: rgba(46, 16, 101, 0.06);
   --glass: rgba(255, 255, 255, 0.7);

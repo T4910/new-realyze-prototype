@@ -125,19 +125,23 @@ export function ListingCard({
           </span>
           <PriceChange card={card} />
         </div>
-        <div className="muted flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-          {card.bedrooms != null && (
-            <span className="inline-flex items-center gap-1">
-              <BedDouble size={13} aria-hidden /> {card.bedrooms} bed
-            </span>
-          )}
-          {card.bathrooms != null && (
-            <span className="inline-flex items-center gap-1">
-              <Bath size={13} aria-hidden /> {card.bathrooms} bath
-            </span>
-          )}
-          <span>{TYPE_LABEL[card.propertyType]}</span>
-          <span>{card.listingType === 'rent' ? 'For rent' : 'For sale'}</span>
+        {/* Two fixed lines at every width, so the card's height (and its skeleton's) never changes. */}
+        <div className="muted flex flex-col gap-1 text-xs">
+          <span className="flex h-4 items-center gap-3 overflow-hidden whitespace-nowrap">
+            {card.bedrooms != null && (
+              <span className="inline-flex items-center gap-1">
+                <BedDouble size={13} aria-hidden /> {card.bedrooms} bed
+              </span>
+            )}
+            {card.bathrooms != null && (
+              <span className="inline-flex items-center gap-1">
+                <Bath size={13} aria-hidden /> {card.bathrooms} bath
+              </span>
+            )}
+          </span>
+          <span className="block h-4 truncate">
+            {TYPE_LABEL[card.propertyType]} {card.listingType === 'rent' ? 'for rent' : 'for sale'}
+          </span>
         </div>
         <div className="mt-auto flex items-center justify-between pt-2">
           <span className="muted truncate text-[11px]">{card.siteHost}</span>
