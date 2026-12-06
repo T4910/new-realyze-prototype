@@ -36,14 +36,6 @@ export function freshnessOf(
   return 'stale'
 }
 
-export function isListingFresh(
-  lastScrapedAt: number,
-  now: number,
-  config?: FreshnessConfig | null,
-) {
-  return now - lastScrapedAt < resolveTtls(config).listingTtlMs
-}
-
 export function formatAgo(ts: number, now = Date.now()) {
   const s = Math.max(0, Math.round((now - ts) / 1000))
   if (s < 60) return 'just now'

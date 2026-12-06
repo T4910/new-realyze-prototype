@@ -8,13 +8,15 @@ import { notifyUser } from './lib/notify'
 import { scrapeListingJob } from './scraping/jobs'
 import { loadScraperKey, userScraperFor } from './credentials'
 import type { ScrapeProvider } from './validators'
-import { isListingFresh } from './shared/freshness'
-import { RECHECK_COST } from './shared/pricing'
+import { resolveTtls } from './shared/freshness'
+import type { FreshnessConfig } from './shared/freshness'
+import { CHECK_INTERVAL_MS, RECHECK_COST } from './shared/pricing'
+import type { CheckFrequency } from './shared/pricing'
 
 /**
  * Scheduled re-checks of favorites (every 15 minutes, see crons.ts):
- * - A favorite whose listing is still fresh within its site's TTL is
- *   re-checked for free, without scraping.
+ * - A favorite whose listing was scraped recently enough (see
+ *   `recheckFreshMs`) is re-checked for free, without scraping.
  * - Otherwise the re-check costs its frequency's price, then scrapes. A
  *   failed scrape refunds it.
  * - With too few credits the favorite is paused and the user notified.
@@ -26,6 +28,20 @@ import { RECHECK_COST } from './shared/pricing'
 const BATCH = 100
 /** A taken favorite isn't taken again for this long, in case its run dies. */
 const LEASE_MS = 15 * 60 * 1000
+
+/**
+ * How recent a scrape must be for a re-check to reuse it instead of scraping.
+ * Half the favorite's interval, so a 6-hour watch really scrapes about every
+ * 6 hours (its own last scrape is always older than that by the next check),
+ * while a scrape by another watcher a moment ago is still reused. Never longer
+ * than the site's listing TTL.
+ */
+export function recheckFreshMs(
+  frequency: Exclude<CheckFrequency, 'none'>,
+  site?: FreshnessConfig | null,
+) {
+  return Math.min(resolveTtls(site).listingTtlMs, CHECK_INTERVAL_MS[frequency] / 2)
+}
 
 type DueGroup = { listingId: Id<'listings'>; favoriteIds: Id<'favorites'>[] }
 
@@ -85,7 +101,7 @@ export const claim = internalMutation({
       lastCheckedAt: now,
       nextCheckAt: nextCheckAt(fav.checkFrequency, now),
     }
-    if (isListingFresh(listing.lastScrapedAt, now, site)) {
+    if (now - listing.lastScrapedAt < recheckFreshMs(fav.checkFrequency, site)) {
       await ctx.db.patch(fav._id, checked)
       return { status: 'fresh' }
     }

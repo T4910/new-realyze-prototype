@@ -14,7 +14,8 @@ vi.mock('./listings/extract', async (importOriginal) => {
 
 const URL_1 = 'https://propertypro.ng/property/1'
 const PAGE = `# Listing\n\n${'A spacious flat with a pool and gym. '.repeat(20)}`
-const DAY = 24 * 60 * 60 * 1000
+const HOUR = 60 * 60 * 1000
+const DAY = 24 * HOUR
 
 const savedAnthropicKey = process.env.ANTHROPIC_API_KEY
 beforeEach(() => {
@@ -100,6 +101,35 @@ describe('re-checks', () => {
     const fav = await t.run((ctx) => ctx.db.get(favoriteId))
     expect(fav!.lastCheckedAt).toBeDefined()
     expect(fav!.nextCheckAt! - Date.now()).toBeGreaterThan(23 * 60 * 60 * 1000)
+  })
+
+  it.each([
+    ['6h', 4],
+    ['12h', 7],
+    ['24h', 13],
+  ] as const)(
+    'a %s re-check scrapes a listing %ih old, though the site still counts it fresh',
+    async (frequency, hours) => {
+      const { t, listingId } = await setup()
+      const { userId, favoriteId } = await watcher(t, listingId, 'auth-1', frequency)
+      await ageListing(t, listingId, hours * HOUR)
+      const fetchMock = stubFirecrawl()
+
+      await t.action(internal.recheck.recheckListing, { listingId, favoriteIds: [favoriteId] })
+      expect(await credits(t, userId)).toBe(WELCOME_CREDITS - RECHECK_COST[frequency])
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+    },
+  )
+
+  it('a 6h re-check reuses a scrape from 2h ago', async () => {
+    const { t, listingId } = await setup()
+    const { userId, favoriteId } = await watcher(t, listingId, 'auth-1', '6h')
+    await ageListing(t, listingId, 2 * HOUR)
+    const fetchMock = stubFirecrawl()
+
+    await t.action(internal.recheck.recheckListing, { listingId, favoriteIds: [favoriteId] })
+    expect(await credits(t, userId)).toBe(WELCOME_CREDITS)
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it.each(['6h', '12h', '24h', '72h', '7d'] as const)(
