@@ -12,9 +12,16 @@ import type { NotificationKind } from '../../../convex/shared/notifications'
 import { CHECK_FREQUENCIES, RECHECK_COST } from '../../../convex/shared/pricing'
 import type { CheckFrequency } from '../../../convex/shared/pricing'
 import { useNow } from '#/components/chat/useListingCards'
+import { Notice, Page, PageSection } from '#/components/ui/Page'
+import { Skeleton } from '#/components/ui/Skeleton'
 import { credits, money } from '#/lib/format'
+import { preload, q } from '#/lib/preload'
 
-export const Route = createFileRoute('/_app/dashboard')({ component: Dashboard })
+export const Route = createFileRoute('/_app/dashboard')({
+  loader: ({ context }) =>
+    preload(context.queryClient, [q(api.dashboard.stats, {}), q(api.favorites.list, {})]),
+  component: Dashboard,
+})
 
 type Favorite = FunctionReturnType<typeof api.favorites.list>[number]
 
@@ -43,17 +50,16 @@ function Dashboard() {
   }, [markAllRead])
 
   return (
-    <div className="mx-auto flex max-w-6xl flex-col gap-8 p-6 max-sm:p-4">
-      <h1 className="m-0 text-2xl font-bold">Dashboard</h1>
+    <Page title="Dashboard" description="The homes you watch, and what changed.">
       <Stats />
       <Favorites />
       <Feed />
-    </div>
+    </Page>
   )
 }
 
 function Stats() {
-  const { data } = useQuery(convexQuery(api.dashboard.stats, {}))
+  const { data, isError } = useQuery(convexQuery(api.dashboard.stats, {}))
   const cards = [
     ['Watching', data?.watching],
     [
@@ -64,57 +70,72 @@ function Stats() {
     ['Free refreshes left', data?.freeRefreshesLeft],
   ] as const
   return (
-    <div className="grid grid-cols-4 gap-3 max-md:grid-cols-2">
-      {cards.map(([label, value]) => (
-        <div key={label} className="panel p-4">
-          <p className="muted m-0 text-xs">{label}</p>
-          <p className="m-0 text-2xl font-bold tabular-nums">{value ?? '–'}</p>
+    <dl className="panel m-0 grid grid-cols-2 overflow-hidden lg:grid-cols-4">
+      {cards.map(([label, value], i) => (
+        <div
+          key={label}
+          className={`flex flex-col gap-1 p-4 sm:p-5 ${i % 2 ? 'border-l border-[var(--line)]' : ''} ${i >= 2 ? 'max-lg:border-t max-lg:border-[var(--line)] lg:border-l lg:border-[var(--line)]' : ''}`}
+        >
+          <dt className="muted text-xs sm:text-sm">{label}</dt>
+          <dd className="m-0 text-2xl font-semibold tabular-nums sm:text-3xl">
+            {value ?? (isError ? '–' : <Skeleton className="my-1.5 h-6 w-10" />)}
+          </dd>
         </div>
       ))}
-    </div>
+    </dl>
   )
 }
+
+/** Watched listings: a table from xl up, stacked rows below it. Header and rows share these columns. */
+const FAV_COLUMNS =
+  'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 xl:grid-cols-[minmax(0,1fr)_8.5rem_6.5rem_6rem_14rem_6.5rem]'
 
 function Favorites() {
   const { data, isPending, isError } = useQuery(convexQuery(api.favorites.list, {}))
   const now = useNow()
   return (
-    <section>
-      <h2 className="m-0 mb-3 text-lg font-bold">Watched listings</h2>
+    <PageSection title="Watched listings">
       {isPending ? (
-        <p className="muted">Loading…</p>
+        <div className="panel divide-y divide-[var(--line)]" role="status" aria-label="Loading">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="flex items-center gap-4 p-4">
+              <div className="flex flex-1 flex-col gap-2">
+                <Skeleton className="h-4 w-1/2" />
+                <Skeleton className="h-3 w-1/4" />
+              </div>
+              <Skeleton className="h-8 w-40 max-sm:hidden" />
+            </div>
+          ))}
+        </div>
       ) : isError ? (
-        <p className="text-[var(--stale)]" role="alert">
-          Could not load your watched listings.
-        </p>
+        <Notice tone="error">
+          Could not load your watched listings. Refresh the page to try again.
+        </Notice>
       ) : data.length === 0 ? (
-        <p className="muted">
+        <Notice>
           Nothing watched yet. Tap ♡ on a listing in a chat, or Watch on a listing page.
-        </p>
+        </Notice>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="table w-full text-sm">
-            <thead>
-              <tr>
-                <th>Listing</th>
-                <th className="text-right">Price</th>
-                <th>Status</th>
-                <th>Checked</th>
-                <th>Re-check</th>
-                <th>
-                  <span className="sr-only">Actions</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.map((f) => (
-                <FavoriteRow key={f.listingId} f={f} now={now} />
-              ))}
-            </tbody>
-          </table>
+        <div className="panel">
+          <div
+            className={`${FAV_COLUMNS} border-b border-[var(--line)] px-4 py-2.5 text-xs font-medium text-[var(--ink-faint)] max-xl:hidden`}
+            aria-hidden
+          >
+            <span>Listing</span>
+            <span className="text-right">Price</span>
+            <span>Status</span>
+            <span>Checked</span>
+            <span>Re-check</span>
+            <span />
+          </div>
+          <ul className="m-0 list-none divide-y divide-[var(--line)] p-0">
+            {data.map((f) => (
+              <FavoriteRow key={f.listingId} f={f} now={now} />
+            ))}
+          </ul>
         </div>
       )}
-    </section>
+    </PageSection>
   )
 }
 
@@ -146,57 +167,75 @@ function FavoriteRow({ f, now }: { f: Favorite; now: number }) {
     }
   }
 
+  const price = (
+    <>
+      <span className="font-medium">{money(f.price.amount, f.price.currency, f.price.period)}</span>
+      {change !== null && (
+        <span
+          className="ml-1.5 text-xs font-semibold"
+          style={{ color: change < 0 ? 'var(--drop)' : 'var(--rise)' }}
+        >
+          {change < 0 ? '▼' : '▲'} {Math.abs(change) || '<1'}%
+        </span>
+      )}
+    </>
+  )
+  const status = (
+    <span className={f.gone ? 'text-[var(--stale)]' : undefined}>{STATUS_LABEL[f.status]}</span>
+  )
+
   return (
-    <tr>
-      <td className="min-w-56">
-        <Link to="/listings/$id" params={{ id: f.listingId }} className="font-semibold">
+    <li className={`${FAV_COLUMNS} px-4 py-3.5 text-sm`}>
+      <div className="col-span-2 min-w-0 xl:col-span-1">
+        <Link
+          to="/listings/$id"
+          params={{ id: f.listingId }}
+          className="block truncate font-medium text-[var(--ink)] no-underline hover:text-[var(--accent-strong)]"
+          title={f.title}
+        >
           {f.title}
         </Link>
-        <p className="muted m-0 text-xs">
+        <p className="muted m-0 truncate text-xs">
           {f.siteHost}
-          {f.otherSites.length > 0 && ` · also on ${f.otherSites.join(', ')}`}
+          {f.otherSites.length > 0 && `, also on ${f.otherSites.join(', ')}`}
         </p>
         {f.paused && (
-          <p className="m-0 text-xs text-[var(--stale)]">
+          <p className="m-0 mt-1 text-xs text-[var(--stale)]">
             Re-checks paused{f.pausedReason === 'low_credits' ? ': not enough credits' : ''}. Pick a
             frequency to resume.
           </p>
         )}
         {note && (
-          <p className="m-0 text-xs" role="status">
+          <p className="m-0 mt-1 text-xs" role="status">
             {note}
             {providersLink && (
               <>
                 {' '}
-                <Link to="." search={{ settings: 'providers' }} className="font-bold underline">
+                <Link to="." search={{ settings: 'providers' }} className="font-semibold underline">
                   {providersLink}
                 </Link>
               </>
             )}
           </p>
         )}
-      </td>
-      <td className="text-right whitespace-nowrap tabular-nums">
-        {money(f.price.amount, f.price.currency, f.price.period)}
-        {change !== null && (
-          <span
-            className="ml-2 text-xs font-bold"
-            style={{ color: change < 0 ? 'var(--drop)' : 'var(--rise)' }}
-          >
-            {change < 0 ? '▼' : '▲'} {Math.abs(change) || '<1'}%
-          </span>
-        )}
-      </td>
-      <td className={f.gone ? 'text-[var(--stale)]' : undefined}>{STATUS_LABEL[f.status]}</td>
-      <td className="whitespace-nowrap">{formatAgo(f.lastScrapedAt, now)}</td>
-      <td>
+      </div>
+      <p className="col-span-2 m-0 flex flex-wrap items-baseline gap-x-3 gap-y-1 tabular-nums xl:hidden">
+        <span>{price}</span>
+        <span className="muted">{status}</span>
+        <span className="muted">Checked {formatAgo(f.lastScrapedAt, now)}</span>
+      </p>
+      <span className="text-right whitespace-nowrap tabular-nums max-xl:hidden">{price}</span>
+      <span className="max-xl:hidden">{status}</span>
+      <span className="muted whitespace-nowrap max-xl:hidden">
+        {formatAgo(f.lastScrapedAt, now)}
+      </span>
+      <div className="min-w-0">
         <label className="sr-only" htmlFor={`freq-${f.listingId}`}>
           Re-check frequency for {f.title}
         </label>
         <select
           id={`freq-${f.listingId}`}
-          className="input py-1 text-sm"
-          style={{ width: 'auto' }}
+          className="input min-h-8 py-1 text-[13px] max-sm:w-full sm:max-w-56 xl:max-w-none"
           value={f.paused ? '' : f.checkFrequency}
           disabled={busy}
           onChange={(e) =>
@@ -216,60 +255,60 @@ function FavoriteRow({ f, now }: { f: Favorite; now: number }) {
           {CHECK_FREQUENCIES.map((c) => (
             <option key={c} value={c}>
               {FREQUENCY_LABEL[c]}
-              {c !== 'none' && ` · up to ${credits(RECHECK_COST[c])}`}
+              {c !== 'none' && `, up to ${credits(RECHECK_COST[c])}`}
             </option>
           ))}
         </select>
-      </td>
-      <td>
-        <div className="flex gap-1">
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            aria-label={`Refresh ${f.title}`}
-            title={coolingDown ? 'Checked recently' : 'Refresh now'}
-            disabled={busy || coolingDown}
-            onClick={() =>
-              run(async () => {
-                const res = await refresh({ listingId: f.listingId })
-                setProvidersLink(res.status === 'failed' ? (res.providersLink ?? null) : null)
-                setNote(
-                  res.status === 'refreshed'
-                    ? res.changed
-                      ? 'Updated.'
-                      : 'No changes.'
-                    : res.status === 'failed'
-                      ? res.reason
-                      : res.status === 'removed'
-                        ? 'No longer on the site.'
-                        : 'Checked recently.',
-                )
-              })
-            }
-          >
-            <RefreshCw size={15} />
-          </button>
-          <a
-            className="btn btn-ghost btn-sm"
-            href={f.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label={`Open ${f.title} on ${f.siteHost}`}
-          >
-            <ArrowUpRight size={15} />
-          </a>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            aria-label={`Stop watching ${f.title}`}
-            disabled={busy}
-            onClick={() => run(() => remove({ listingId: f.listingId }))}
-          >
-            <X size={15} />
-          </button>
-        </div>
-      </td>
-    </tr>
+      </div>
+      <div className="flex justify-end gap-0.5">
+        <button
+          type="button"
+          className="btn btn-ghost btn-icon"
+          aria-label={`Refresh ${f.title}`}
+          title={coolingDown ? 'Checked recently' : 'Refresh now'}
+          disabled={busy || coolingDown}
+          onClick={() =>
+            run(async () => {
+              const res = await refresh({ listingId: f.listingId })
+              setProvidersLink(res.status === 'failed' ? (res.providersLink ?? null) : null)
+              setNote(
+                res.status === 'refreshed'
+                  ? res.changed
+                    ? 'Updated.'
+                    : 'No changes.'
+                  : res.status === 'failed'
+                    ? res.reason
+                    : res.status === 'removed'
+                      ? 'No longer on the site.'
+                      : 'Checked recently.',
+              )
+            })
+          }
+        >
+          <RefreshCw size={15} className={busy ? 'animate-spin' : undefined} />
+        </button>
+        <a
+          className="btn btn-ghost btn-icon"
+          href={f.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={`Open ${f.title} on ${f.siteHost}`}
+          title={`Open on ${f.siteHost}`}
+        >
+          <ArrowUpRight size={15} />
+        </a>
+        <button
+          type="button"
+          className="btn btn-ghost btn-icon"
+          aria-label={`Stop watching ${f.title}`}
+          title="Stop watching"
+          disabled={busy}
+          onClick={() => run(() => remove({ listingId: f.listingId }))}
+        >
+          <X size={15} />
+        </button>
+      </div>
+    </li>
   )
 }
 
@@ -280,45 +319,60 @@ function Feed() {
     { kind: kind || undefined },
     { initialNumItems: 20 },
   )
+  const now = useNow()
   return (
-    <section>
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <h2 className="m-0 mr-auto text-lg font-bold">Changes</h2>
-        <label className="sr-only" htmlFor="feed-kind">
-          Filter changes
-        </label>
-        <select
-          id="feed-kind"
-          className="input py-1 text-sm"
-          style={{ width: 'auto' }}
-          value={kind}
-          onChange={(e) => setKind(e.target.value as NotificationKind | '')}
-        >
-          <option value="">All changes</option>
-          {NOTIFICATION_KINDS.map((k) => (
-            <option key={k} value={k}>
-              {NOTIFICATION_LABELS[k]}
-            </option>
-          ))}
-        </select>
-      </div>
+    <PageSection
+      title="Changes"
+      actions={
+        <>
+          <label className="sr-only" htmlFor="feed-kind">
+            Filter changes
+          </label>
+          <select
+            id="feed-kind"
+            className="input min-h-8 w-auto py-1 text-[13px]"
+            value={kind}
+            onChange={(e) => setKind(e.target.value as NotificationKind | '')}
+          >
+            <option value="">All changes</option>
+            {NOTIFICATION_KINDS.map((k) => (
+              <option key={k} value={k}>
+                {NOTIFICATION_LABELS[k]}
+              </option>
+            ))}
+          </select>
+        </>
+      }
+    >
       {status === 'LoadingFirstPage' ? (
-        <p className="muted">Loading…</p>
+        <div className="panel divide-y divide-[var(--line)]" role="status" aria-label="Loading">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="flex flex-col gap-2 p-4">
+              <Skeleton className="h-4 w-20" />
+              <Skeleton className="h-4 w-2/3" />
+              <Skeleton className="h-3 w-1/2" />
+            </div>
+          ))}
+        </div>
       ) : results.length === 0 ? (
-        <p className="muted">
-          No changes yet. Watched listings report price and status changes here.
-        </p>
+        <Notice>
+          {kind
+            ? 'No changes of this kind yet.'
+            : 'No changes yet. Watched listings report price and status changes here.'}
+        </Notice>
       ) : (
-        <ul className="m-0 flex list-none flex-col gap-2 p-0">
+        <ul className="panel m-0 list-none divide-y divide-[var(--line)] p-0">
           {results.map((n) => (
-            <li key={n._id} className="panel flex flex-col gap-0.5 p-3">
-              <div className="flex items-baseline gap-2">
+            <li key={n._id} className="flex flex-col gap-1 p-4">
+              <div className="flex items-center gap-2">
                 <span className="badge">
                   {NOTIFICATION_LABELS[n.kind as NotificationKind] ?? n.kind}
                 </span>
-                <span className="muted ml-auto text-xs">{formatAgo(n.at)}</span>
+                <span className="ml-auto text-xs text-[var(--ink-faint)]">
+                  {formatAgo(n.at, now)}
+                </span>
               </div>
-              <p className="m-0 font-semibold">{n.title}</p>
+              <p className="m-0 font-medium">{n.title}</p>
               <p className="muted m-0 text-sm">{n.body}</p>
               {n.listingId && (
                 <Link
@@ -333,11 +387,16 @@ function Feed() {
           ))}
         </ul>
       )}
-      {status === 'CanLoadMore' && (
-        <button type="button" className="btn btn-sm mt-3" onClick={() => loadMore(20)}>
-          Load more
+      {(status === 'CanLoadMore' || status === 'LoadingMore') && (
+        <button
+          type="button"
+          className="btn btn-sm self-start"
+          disabled={status === 'LoadingMore'}
+          onClick={() => loadMore(20)}
+        >
+          {status === 'LoadingMore' ? 'Loading…' : 'Load more'}
         </button>
       )}
-    </section>
+    </PageSection>
   )
 }

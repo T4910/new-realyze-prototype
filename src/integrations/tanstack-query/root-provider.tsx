@@ -15,6 +15,10 @@ export function getContext() {
       queries: {
         queryKeyHashFn: convexQueryClient.hashFn(),
         queryFn: convexQueryClient.queryFn(),
+        // Convex queries are live (convexQuery sets staleTime: Infinity). This
+        // only covers the rest, such as the sign-in method in Settings, so they
+        // aren't fetched again on every mount.
+        staleTime: 60_000,
       },
     },
   })

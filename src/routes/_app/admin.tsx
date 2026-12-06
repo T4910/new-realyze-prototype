@@ -7,44 +7,77 @@ import { api } from '../../../convex/_generated/api'
 import type { Id } from '../../../convex/_generated/dataModel'
 import { formatAgo } from '../../../convex/shared/freshness'
 import { useNow } from '#/components/chat/useListingCards'
+import { Notice, Page, PageSection } from '#/components/ui/Page'
+import { Skeleton } from '#/components/ui/Skeleton'
 import { dateTime, money } from '#/lib/format'
+import { preload, q } from '#/lib/preload'
 
-export const Route = createFileRoute('/_app/admin')({ component: Admin })
+export const Route = createFileRoute('/_app/admin')({
+  loader: ({ context }) =>
+    preload(context.queryClient, [
+      q(api.admin.alerts, {}),
+      q(api.admin.storage, {}),
+      q(api.admin.scrapingSpend, {}),
+      q(api.admin.sites, {}),
+    ]),
+  component: Admin,
+})
 
 const HOUR = 60 * 60 * 1000
 
 function Admin() {
   const { data: viewer, isPending } = useQuery(convexQuery(api.users.viewer, {}))
-  if (isPending) return <p className="muted p-6">Loading…</p>
+  if (isPending) {
+    return (
+      <Page title="Admin">
+        <TableSkeleton />
+      </Page>
+    )
+  }
   if (viewer?.role !== 'admin') {
     return (
-      <div className="p-6">
-        <h1 className="mt-0 text-2xl font-bold">Admin</h1>
-        <p className="muted">Only admins can open this page.</p>
-      </div>
+      <Page title="Admin">
+        <Notice>Only admins can open this page.</Notice>
+      </Page>
     )
   }
   return (
-    <div className="mx-auto flex max-w-6xl flex-col gap-8 p-6 max-sm:p-4">
-      <h1 className="m-0 text-2xl font-bold">Admin</h1>
+    <Page title="Admin" description="Sites, storage, scraping spend, duplicates and scrape jobs.">
       <Alerts />
-      <div className="grid grid-cols-2 gap-4 max-md:grid-cols-1">
+      <div className="grid gap-4 md:grid-cols-2">
         <Storage />
         <Spend />
       </div>
       <Sites />
       <Duplicates />
       <Jobs />
+    </Page>
+  )
+}
+
+/** Rows of a table still loading. */
+function TableSkeleton({ rows = 4 }: { rows?: number }) {
+  return (
+    <div className="panel divide-y divide-[var(--line)]" role="status" aria-label="Loading">
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className="flex items-center gap-4 px-4 py-3.5">
+          <Skeleton className="h-3.5 w-1/4" />
+          <Skeleton className="h-3.5 w-1/6" />
+          <Skeleton className="h-3.5 flex-1" />
+        </div>
+      ))}
     </div>
   )
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+/** A wide table that scrolls sideways inside its panel on narrow screens. */
+function TablePanel({ minWidth, children }: { minWidth: string; children: React.ReactNode }) {
   return (
-    <section>
-      <h2 className="m-0 mb-3 text-lg font-bold">{title}</h2>
-      {children}
-    </section>
+    <div className="panel overflow-x-auto">
+      <table className="table" style={{ minWidth }}>
+        {children}
+      </table>
+    </div>
   )
 }
 
@@ -55,9 +88,12 @@ function Alerts() {
   return (
     <div className="flex flex-col gap-2" role="alert">
       {data.map((a) => (
-        <div key={a._id} className="panel flex items-start gap-3 border-l-4 border-l-amber-500 p-4">
+        <div
+          key={a._id}
+          className="panel flex items-start gap-3 border-l-[3px] border-l-[var(--aging)] p-4"
+        >
           <div className="flex-1">
-            <p className="m-0 font-semibold">{a.title}</p>
+            <p className="m-0 font-medium">{a.title}</p>
             <p className="muted m-0 mt-1 text-sm">{a.body}</p>
             <p className="muted m-0 mt-1 text-xs">{dateTime(a.at)}</p>
           </div>
@@ -81,11 +117,11 @@ function Storage() {
   const { data } = useQuery(convexQuery(api.admin.storage, {}))
   const share = data ? data.usedBytes / data.budgetBytes : 0
   return (
-    <div className="panel p-4">
-      <h2 className="m-0 mb-2 text-base font-bold">Raw page storage</h2>
+    <div className="panel p-5">
+      <h2 className="m-0 mb-3 text-sm font-medium text-[var(--ink-soft)]">Raw page storage</h2>
       {data ? (
         <>
-          <p className="m-0 text-2xl font-bold tabular-nums">
+          <p className="m-0 text-2xl font-semibold tabular-nums">
             {gb(data.usedBytes)}{' '}
             <span className="muted text-sm font-normal">of {gb(data.budgetBytes)}</span>
           </p>
@@ -100,7 +136,11 @@ function Storage() {
           </p>
         </>
       ) : (
-        <p className="muted m-0">Loading…</p>
+        <div className="flex flex-col gap-3" role="status" aria-label="Loading">
+          <Skeleton className="h-7 w-2/5" />
+          <Skeleton className="h-2 w-full" />
+          <Skeleton className="h-3 w-3/5" />
+        </div>
       )}
     </div>
   )
@@ -109,40 +149,50 @@ function Storage() {
 function Spend() {
   const { data } = useQuery(convexQuery(api.admin.scrapingSpend, {}))
   return (
-    <div className="panel p-4">
-      <h2 className="m-0 mb-2 text-base font-bold">Scraping spend, last 30 days</h2>
+    <div className="panel min-w-0 p-5">
+      <h2 className="m-0 mb-2 text-sm font-medium text-[var(--ink-soft)]">
+        Scraping spend, last 30 days
+      </h2>
       {data ? (
-        <table className="table w-full text-sm">
-          <thead>
-            <tr>
-              <th>Provider</th>
-              <th className="text-right">Pages</th>
-              <th className="text-right">Per page</th>
-              <th className="text-right">Cost</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.rows.map((r) => (
-              <tr key={r.provider}>
-                <td>{r.provider}</td>
-                <td className="text-right tabular-nums">
-                  {r.pages.toLocaleString()}
-                  {r.truncated && '+'}
-                </td>
-                <td className="text-right tabular-nums">${r.pricePerPage.toFixed(4)}</td>
-                <td className="text-right tabular-nums">${r.usd.toFixed(2)}</td>
+        <div className="-mx-3 overflow-x-auto">
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Provider</th>
+                <th className="text-right">Pages</th>
+                <th className="text-right">Per page</th>
+                <th className="text-right">Cost</th>
               </tr>
-            ))}
-            <tr>
-              <td colSpan={3} className="font-semibold">
-                Total
-              </td>
-              <td className="text-right font-semibold tabular-nums">${data.totalUsd.toFixed(2)}</td>
-            </tr>
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {data.rows.map((r) => (
+                <tr key={r.provider}>
+                  <td>{r.provider}</td>
+                  <td className="text-right tabular-nums">
+                    {r.pages.toLocaleString()}
+                    {r.truncated && '+'}
+                  </td>
+                  <td className="text-right tabular-nums">${r.pricePerPage.toFixed(4)}</td>
+                  <td className="text-right tabular-nums">${r.usd.toFixed(2)}</td>
+                </tr>
+              ))}
+              <tr>
+                <td colSpan={3} className="font-semibold">
+                  Total
+                </td>
+                <td className="text-right font-semibold tabular-nums">
+                  ${data.totalUsd.toFixed(2)}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       ) : (
-        <p className="muted m-0">Loading…</p>
+        <div className="flex flex-col gap-3" role="status" aria-label="Loading">
+          <Skeleton className="h-3.5 w-full" />
+          <Skeleton className="h-3.5 w-full" />
+          <Skeleton className="h-3.5 w-2/3" />
+        </div>
       )}
     </div>
   )
@@ -154,37 +204,35 @@ function Sites() {
   const { data, isPending } = useQuery(convexQuery(api.admin.sites, {}))
   const now = useNow()
   return (
-    <Section title="Sites">
+    <PageSection title="Sites">
       {isPending ? (
-        <p className="muted">Loading…</p>
+        <TableSkeleton />
       ) : !data?.length ? (
-        <p className="muted">No sites configured.</p>
+        <Notice>No sites configured.</Notice>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="table w-full text-sm">
-            <thead>
-              <tr>
-                <th>Site</th>
-                <th>Last scraped</th>
-                <th className="text-right">24h</th>
-                <th className="text-right">7d</th>
-                <th>Provider</th>
-                <th>State</th>
-                <th>Listing TTL (h)</th>
-                <th>Hard limit (h)</th>
-                <th>Search TTL (h)</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {data.map((s) => (
-                <SiteRow key={siteRowKey(s)} site={s} now={now} />
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <TablePanel minWidth="72rem">
+          <thead>
+            <tr>
+              <th>Site</th>
+              <th>Last scraped</th>
+              <th className="text-right">24h</th>
+              <th className="text-right">7d</th>
+              <th>Provider</th>
+              <th>State</th>
+              <th>Listing TTL (h)</th>
+              <th>Hard limit (h)</th>
+              <th>Search TTL (h)</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {data.map((s) => (
+              <SiteRow key={siteRowKey(s)} site={s} now={now} />
+            ))}
+          </tbody>
+        </TablePanel>
       )}
-    </Section>
+    </PageSection>
   )
 }
 
@@ -248,7 +296,7 @@ function SiteRow({ site, now }: { site: Site; now: number }) {
     <>
       <tr>
         <td>
-          <span className="font-semibold">{site.name}</span>
+          <span className="font-medium">{site.name}</span>
           <br />
           <span className="muted text-xs">{site.host}</span>
         </td>
@@ -287,7 +335,7 @@ function SiteRow({ site, now }: { site: Site; now: number }) {
         {TTL_KEYS.map((k) => (
           <td key={k}>
             <input
-              className="input py-1 text-sm tabular-nums"
+              className="input min-h-8 py-1 text-[13px] tabular-nums"
               style={{ width: '5.5rem' }}
               inputMode="decimal"
               aria-label={`${site.host} ${TTL_LABEL[k]} in hours`}
@@ -375,100 +423,105 @@ function Duplicates() {
   }
 
   return (
-    <Section title="Duplicate pairs">
-      <div className="mb-3 flex gap-1" role="tablist">
-        {PAIR_STATUSES.map((s) => (
-          <button
-            key={s}
-            type="button"
-            role="tab"
-            aria-selected={status === s}
-            className={`btn btn-sm ${status === s ? 'btn-primary' : ''}`}
-            onClick={() => setStatus(s)}
-          >
-            {PAIR_LABEL[s]}
-          </button>
-        ))}
-      </div>
-      {isPending ? (
-        <p className="muted">Loading…</p>
-      ) : !data?.length ? (
-        <p className="muted">No {PAIR_LABEL[status].toLowerCase()} pairs.</p>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="table w-full text-sm">
-            <thead>
-              <tr>
-                <th>Listing A</th>
-                <th>Listing B</th>
-                <th className="text-right">Score</th>
-                <th className="text-right">Votes</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {data.map((p) => (
-                <tr key={p._id}>
-                  {[p.a, p.b].map((l) => (
-                    <td key={l._id}>
-                      <Link to="/listings/$id" params={{ id: l._id }}>
-                        {l.title}
-                      </Link>
-                      <br />
-                      <span className="muted text-xs">
-                        {l.siteHost}
-                        {l.price && ` · ${money(l.price.amount, l.price.currency, l.price.period)}`}
-                      </span>
-                    </td>
-                  ))}
-                  <td className="text-right tabular-nums" title={p.reasons.join(', ')}>
-                    {pct(p.score)}
-                  </td>
-                  <td className="text-right whitespace-nowrap tabular-nums">
-                    {p.yes} same · {p.no} different
-                    {p.overridden && <span className="muted block text-xs">admin decided</span>}
-                  </td>
-                  <td className="whitespace-nowrap">
-                    <div className="flex gap-1">
-                      {status !== 'confirmed' && (
-                        <button
-                          type="button"
-                          className="btn btn-sm"
-                          disabled={busy === p._id}
-                          onClick={() => void set(p._id, 'confirmed')}
-                        >
-                          Confirm
-                        </button>
-                      )}
-                      {status !== 'rejected' && (
-                        <button
-                          type="button"
-                          className="btn btn-sm"
-                          disabled={busy === p._id}
-                          onClick={() => void set(p._id, 'rejected')}
-                        >
-                          Reject
-                        </button>
-                      )}
-                      {p.overridden && (
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-sm"
-                          disabled={busy === p._id}
-                          onClick={() => void set(p._id, 'suggested')}
-                        >
-                          Let votes decide
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+    <PageSection
+      title="Duplicate pairs"
+      actions={
+        <div
+          className="flex gap-0.5 rounded-md border border-[var(--line)] bg-[var(--panel-muted)] p-0.5"
+          role="group"
+          aria-label="Show pairs"
+        >
+          {PAIR_STATUSES.map((s) => (
+            <button
+              key={s}
+              type="button"
+              aria-pressed={status === s}
+              className={`btn btn-sm ${status === s ? '' : 'btn-ghost'}`}
+              onClick={() => setStatus(s)}
+            >
+              {PAIR_LABEL[s]}
+            </button>
+          ))}
         </div>
+      }
+    >
+      {isPending ? (
+        <TableSkeleton rows={3} />
+      ) : !data?.length ? (
+        <Notice>No {PAIR_LABEL[status].toLowerCase()} pairs.</Notice>
+      ) : (
+        <TablePanel minWidth="52rem">
+          <thead>
+            <tr>
+              <th>Listing A</th>
+              <th>Listing B</th>
+              <th className="text-right">Score</th>
+              <th className="text-right">Votes</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {data.map((p) => (
+              <tr key={p._id}>
+                {[p.a, p.b].map((l) => (
+                  <td key={l._id}>
+                    <Link to="/listings/$id" params={{ id: l._id }}>
+                      {l.title}
+                    </Link>
+                    <br />
+                    <span className="muted text-xs">
+                      {l.siteHost}
+                      {l.price && ` · ${money(l.price.amount, l.price.currency, l.price.period)}`}
+                    </span>
+                  </td>
+                ))}
+                <td className="text-right tabular-nums" title={p.reasons.join(', ')}>
+                  {pct(p.score)}
+                </td>
+                <td className="text-right whitespace-nowrap tabular-nums">
+                  {p.yes} same, {p.no} different
+                  {p.overridden && <span className="muted block text-xs">admin decided</span>}
+                </td>
+                <td className="whitespace-nowrap">
+                  <div className="flex gap-1">
+                    {status !== 'confirmed' && (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        disabled={busy === p._id}
+                        onClick={() => void set(p._id, 'confirmed')}
+                      >
+                        Confirm
+                      </button>
+                    )}
+                    {status !== 'rejected' && (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        disabled={busy === p._id}
+                        onClick={() => void set(p._id, 'rejected')}
+                      >
+                        Reject
+                      </button>
+                    )}
+                    {p.overridden && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        disabled={busy === p._id}
+                        onClick={() => void set(p._id, 'suggested')}
+                      >
+                        Let votes decide
+                      </button>
+                    )}
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </TablePanel>
       )}
-    </Section>
+    </PageSection>
   )
 }
 
@@ -476,54 +529,52 @@ function Jobs() {
   const { data, isPending } = useQuery(convexQuery(api.admin.recentJobs, {}))
   const now = useNow()
   return (
-    <Section title="Recent scrape jobs">
+    <PageSection title="Recent scrape jobs">
       {isPending ? (
-        <p className="muted">Loading…</p>
+        <TableSkeleton />
       ) : !data?.length ? (
-        <p className="muted">No scrape jobs yet.</p>
+        <Notice>No scrape jobs yet.</Notice>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="table w-full text-sm">
-            <thead>
-              <tr>
-                <th>When</th>
-                <th>Status</th>
-                <th>Site</th>
-                <th>URL</th>
-                <th className="text-right">Tries</th>
-                <th>Provider</th>
-                <th>Error</th>
+        <TablePanel minWidth="60rem">
+          <thead>
+            <tr>
+              <th>When</th>
+              <th>Status</th>
+              <th>Site</th>
+              <th>URL</th>
+              <th className="text-right">Tries</th>
+              <th>Provider</th>
+              <th>Error</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.map((j) => (
+              <tr key={j._id}>
+                <td className="whitespace-nowrap">{formatAgo(j.at, now)}</td>
+                <td className={j.status === 'failed' ? 'text-[var(--stale)]' : ''}>{j.status}</td>
+                <td>{j.siteHost}</td>
+                <td className="max-w-[18rem] truncate" title={j.url}>
+                  {j.listingId ? (
+                    <Link to="/listings/$id" params={{ id: j.listingId }}>
+                      {j.kind === 'search' ? 'Search page' : j.url}
+                    </Link>
+                  ) : (
+                    j.url
+                  )}
+                </td>
+                <td className="text-right tabular-nums">{j.attempts}</td>
+                <td>
+                  {j.provider ?? '–'}
+                  {j.payer === 'user_key' && <span className="muted text-xs"> (user key)</span>}
+                </td>
+                <td className="max-w-[16rem] truncate" title={j.error?.message}>
+                  {j.error ? `${j.error.kind}: ${j.error.message}` : ''}
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {data.map((j) => (
-                <tr key={j._id}>
-                  <td className="whitespace-nowrap">{formatAgo(j.at, now)}</td>
-                  <td className={j.status === 'failed' ? 'text-[var(--stale)]' : ''}>{j.status}</td>
-                  <td>{j.siteHost}</td>
-                  <td className="max-w-[18rem] truncate" title={j.url}>
-                    {j.listingId ? (
-                      <Link to="/listings/$id" params={{ id: j.listingId }}>
-                        {j.kind === 'search' ? 'Search page' : j.url}
-                      </Link>
-                    ) : (
-                      j.url
-                    )}
-                  </td>
-                  <td className="text-right tabular-nums">{j.attempts}</td>
-                  <td>
-                    {j.provider ?? '–'}
-                    {j.payer === 'user_key' && <span className="muted text-xs"> (user key)</span>}
-                  </td>
-                  <td className="max-w-[16rem] truncate" title={j.error?.message}>
-                    {j.error ? `${j.error.kind}: ${j.error.message}` : ''}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+            ))}
+          </tbody>
+        </TablePanel>
       )}
-    </Section>
+    </PageSection>
   )
 }
