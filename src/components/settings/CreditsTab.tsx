@@ -23,7 +23,7 @@ export function CreditsTab() {
 
   return (
     <div className="space-y-6">
-      <h3 className="m-0 text-lg font-bold">Credits & usage</h3>
+      <h3 className="m-0 text-lg font-semibold">Credits & usage</h3>
       {summaryQuery.isPending ? (
         <p className="muted">Loading your credits…</p>
       ) : summaryQuery.isError || !s ? (
@@ -52,7 +52,7 @@ function Stat({ label, value }: { label: string; value: string }) {
   return (
     <div className="panel p-3">
       <p className="muted m-0 text-xs">{label}</p>
-      <p className="m-0 text-xl font-bold tabular-nums">{value}</p>
+      <p className="m-0 text-xl font-semibold tabular-nums">{value}</p>
     </div>
   )
 }

@@ -30,7 +30,7 @@ export function ProvidersTab() {
   return (
     <div className="space-y-6">
       <div>
-        <h3 className="m-0 text-lg font-bold">AI & scraping providers</h3>
+        <h3 className="m-0 text-lg font-semibold">AI & scraping providers</h3>
         <p className="muted m-0 mt-1 text-sm">
           Use your own keys. Keys are encrypted, and only their last four characters are shown.
         </p>

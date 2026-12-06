@@ -52,7 +52,7 @@ export function FeedbackDialog({ open, onClose }: { open: boolean; onClose: () =
           <>
             <p className="m-0">
               You've sent {FEEDBACK_PER_WEEK} messages this week, the most the form takes. Email{' '}
-              <a href={`mailto:${FEEDBACK_EMAIL}`} className="font-bold underline">
+              <a href={`mailto:${FEEDBACK_EMAIL}`} className="font-semibold underline">
                 {FEEDBACK_EMAIL}
               </a>{' '}
               directly instead.

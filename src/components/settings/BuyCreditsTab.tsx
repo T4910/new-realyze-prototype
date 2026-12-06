@@ -29,7 +29,7 @@ const errorMessage = (e: unknown, fallback: string) =>
 export function BuyCreditsTab() {
   return (
     <div className="space-y-6">
-      <h3 className="m-0 text-lg font-bold">Buy credits</h3>
+      <h3 className="m-0 text-lg font-semibold">Buy credits</h3>
       <Packs />
       <AutoTopup />
       <Prices />
@@ -64,7 +64,7 @@ function Packs() {
       <div className="grid grid-cols-3 gap-3 max-sm:grid-cols-1">
         {CREDIT_PACKS.map((p) => (
           <div key={p.id} className="panel flex flex-col gap-2 p-4">
-            <p className="m-0 text-xl font-bold">{credits(p.credits)} credits</p>
+            <p className="m-0 text-xl font-semibold">{credits(p.credits)} credits</p>
             <p className="muted m-0 text-sm">{p.label.split(' · ')[1] ?? ' '}</p>
             <button
               type="button"

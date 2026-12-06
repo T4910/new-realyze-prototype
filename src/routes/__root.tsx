@@ -10,6 +10,8 @@ import TanStackQueryDevtools from '../integrations/tanstack-query/devtools'
 import { authClient } from '#/lib/auth-client'
 import { getToken } from '#/lib/auth-server'
 import appCss from '../styles.css?url'
+import { THEME_INIT_SCRIPT } from '#/components/ThemeToggle'
+import { NotFound } from '#/components/NotFound'
 
 interface RouterContext {
   queryClient: QueryClient
@@ -21,8 +23,6 @@ interface RouterContext {
 const getAuth = createServerFn({ method: 'GET' }).handler(async () => {
   return (await getToken()) ?? null
 })
-
-const THEME_INIT_SCRIPT = `(function(){try{var stored=window.localStorage.getItem('theme');var mode=(stored==='light'||stored==='dark'||stored==='auto')?stored:'auto';var prefersDark=window.matchMedia('(prefers-color-scheme: dark)').matches;var resolved=mode==='auto'?(prefersDark?'dark':'light'):mode;var root=document.documentElement;root.classList.remove('light','dark');root.classList.add(resolved);if(mode==='auto'){root.removeAttribute('data-theme')}else{root.setAttribute('data-theme',mode)}root.style.colorScheme=resolved;}catch(e){}})();`
 
 export const Route = createRootRouteWithContext<RouterContext>()({
   beforeLoad: async (ctx) => {
@@ -37,10 +37,12 @@ export const Route = createRootRouteWithContext<RouterContext>()({
       { name: 'viewport', content: 'width=device-width, initial-scale=1' },
       { title: 'Realyze' },
       { name: 'description', content: 'Find property listings across portals by chatting.' },
+      { name: 'theme-color', content: '#0c0913' },
     ],
     links: [{ rel: 'stylesheet', href: appCss }],
   }),
   component: RootComponent,
+  notFoundComponent: NotFound,
   shellComponent: RootDocument,
 })
 
@@ -59,7 +61,7 @@ function RootComponent() {
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" className="dark" data-theme="dark" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
         <HeadContent />

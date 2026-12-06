@@ -63,12 +63,12 @@ export function AccountTab() {
         {viewer.image ? (
           <img src={viewer.image} alt="" className="h-14 w-14 rounded-full" />
         ) : (
-          <div className="grid h-14 w-14 place-items-center rounded-full bg-[var(--accent-soft)] text-xl font-bold">
+          <div className="grid h-14 w-14 place-items-center rounded-full bg-[var(--accent-soft)] text-xl font-semibold">
             {(viewer.name ?? viewer.email).slice(0, 1).toUpperCase()}
           </div>
         )}
         <div>
-          <p className="m-0 font-bold">{viewer.name ?? 'Unnamed'}</p>
+          <p className="m-0 font-semibold">{viewer.name ?? 'Unnamed'}</p>
           <p className="muted m-0 text-sm">{viewer.email}</p>
           <p className="muted m-0 text-xs">
             Member since {dateTime(viewer.createdAt)} · {viewer.role === 'admin' ? 'Admin' : 'User'}

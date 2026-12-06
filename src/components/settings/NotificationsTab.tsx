@@ -61,7 +61,7 @@ function SettingsForm({ saved }: { saved: NotificationSettings }) {
 
   return (
     <div className="space-y-6">
-      <h3 className="m-0 text-lg font-bold">Notifications</h3>
+      <h3 className="m-0 text-lg font-semibold">Notifications</h3>
       <table className="table w-full text-sm">
         <thead>
           <tr>

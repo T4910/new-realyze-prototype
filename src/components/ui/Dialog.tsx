@@ -32,15 +32,15 @@ export function Dialog({
         if (e.target === ref.current) onClose()
       }}
       aria-label={title}
-      className={`panel m-auto max-h-[90vh] w-[min(980px,calc(100vw-32px))] overflow-hidden p-0 text-[var(--ink)] backdrop:bg-black/40 ${className}`}
+      className={`panel m-auto max-h-[90vh] w-[min(980px,calc(100vw-32px))] overflow-hidden p-0 text-[var(--ink)] ${className}`}
     >
       {open && (
         <div className="flex max-h-[90vh] flex-col">
           <header className="flex items-center justify-between border-b border-[var(--line)] px-5 py-3">
-            <h2 className="m-0 text-base font-bold">{title}</h2>
+            <h2 className="m-0 text-base font-semibold">{title}</h2>
             <button
               type="button"
-              className="btn btn-ghost btn-sm"
+              className="btn btn-ghost btn-icon"
               onClick={onClose}
               aria-label="Close"
             >

@@ -1,17 +1,26 @@
 import { useEffect, useSyncExternalStore } from 'react'
+import { Monitor, Moon, Sun } from 'lucide-react'
 
-type ThemeMode = 'light' | 'dark' | 'auto'
+export type ThemeMode = 'light' | 'dark' | 'auto'
 const STORAGE_KEY = 'theme'
+/** Realyze is dark unless someone picks otherwise. */
+export const DEFAULT_THEME: ThemeMode = 'dark'
 const listeners = new Set<() => void>()
+
+/**
+ * Runs before paint (see __root.tsx) so the first frame has the right theme.
+ * Kept in sync with `applyThemeMode` below.
+ */
+export const THEME_INIT_SCRIPT = `(function(){try{var s=window.localStorage.getItem('${STORAGE_KEY}');var m=(s==='light'||s==='dark'||s==='auto')?s:'${DEFAULT_THEME}';var r=m==='auto'?(window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):m;var e=document.documentElement;e.classList.remove('light','dark');e.classList.add(r);e.setAttribute('data-theme',r);e.style.colorScheme=r;}catch(x){}})();`
 
 function readMode(): ThemeMode {
   try {
     const stored = window.localStorage.getItem(STORAGE_KEY)
     if (stored === 'light' || stored === 'dark' || stored === 'auto') return stored
   } catch {
-    // Storage can be unavailable (private mode); fall back to auto.
+    // Storage can be unavailable (private mode); fall back to the default.
   }
-  return 'auto'
+  return DEFAULT_THEME
 }
 
 function applyThemeMode(mode: ThemeMode) {
@@ -20,8 +29,7 @@ function applyThemeMode(mode: ThemeMode) {
   const root = document.documentElement
   root.classList.remove('light', 'dark')
   root.classList.add(resolved)
-  if (mode === 'auto') root.removeAttribute('data-theme')
-  else root.setAttribute('data-theme', mode)
+  root.setAttribute('data-theme', resolved)
   root.style.colorScheme = resolved
 }
 
@@ -48,9 +56,16 @@ function subscribe(listener: () => void) {
   }
 }
 
+const NAME: Record<ThemeMode, string> = { light: 'Light', dark: 'Dark', auto: 'System' }
+const ICON: Record<ThemeMode, React.ReactNode> = {
+  light: <Sun size={15} aria-hidden />,
+  dark: <Moon size={15} aria-hidden />,
+  auto: <Monitor size={15} aria-hidden />,
+}
+
 /** One shared theme preference: every toggle on the page shows and changes the same value. */
 export default function ThemeToggle() {
-  const mode = useSyncExternalStore(subscribe, readMode, () => 'auto' as ThemeMode)
+  const mode = useSyncExternalStore(subscribe, readMode, () => DEFAULT_THEME)
 
   useEffect(() => {
     applyThemeMode(mode)
@@ -61,8 +76,8 @@ export default function ThemeToggle() {
     return () => media.removeEventListener('change', onChange)
   }, [mode])
 
-  const next: ThemeMode = mode === 'light' ? 'dark' : mode === 'dark' ? 'auto' : 'light'
-  const label = `Theme: ${mode === 'auto' ? 'auto (system)' : mode}. Switch to ${next}.`
+  const next: ThemeMode = mode === 'dark' ? 'light' : mode === 'light' ? 'auto' : 'dark'
+  const label = `Theme: ${NAME[mode]}. Switch to ${NAME[next]}.`
 
   return (
     <button
@@ -70,9 +85,9 @@ export default function ThemeToggle() {
       onClick={() => setMode(next)}
       aria-label={label}
       title={label}
-      className="btn btn-sm"
+      className="btn btn-ghost btn-icon"
     >
-      {mode === 'auto' ? 'Auto' : mode === 'dark' ? 'Dark' : 'Light'}
+      {ICON[mode]}
     </button>
   )
 }
